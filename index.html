@@ -677,12 +677,28 @@ div.mi{cursor:default}.menu .mi .seg{flex:none;border-color:var(--rowline);borde
 .pick .opt.addk{min-height:62px}.addk small{display:block;color:var(--mute);font-size:.84rem}.pick .opt.addk span.aicon{flex:none}.pick .opt.addk span:not(.aicon){flex:1;min-width:0}
 .edit .rm.plainb{color:var(--ink)}.archh{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 .4rem}.lnkb{border:0;background:none;color:var(--key);min-height:44px}
 .archr{justify-content:space-between;gap:.6rem;min-height:56px}.archr span{min-width:0;overflow-wrap:anywhere}.bb{flex:none;border:0;border-radius:99px;background:var(--sel);color:var(--key);min-height:40px;padding:.3rem .95rem}
+/* How to use */
+.helps .mi .more{margin-left:auto}.helps .mi>span:not(.aicon){flex:1;min-width:0}.helps .mi .aicon{flex:none}
+.hback{display:inline-flex;align-items:center;gap:.5rem}.hback .chev{transform:rotate(135deg)}
+.htitle{display:flex;align-items:center;gap:.9rem;margin:.9rem .3rem 1rem}.htitle .aicon{flex:none;width:48px;height:48px}.htitle h1{font-size:1.45rem;margin:0;line-height:1.2}.htitle p{margin:.1rem 0 0;color:var(--mute)}
+.hcard{padding:1rem 1.1rem;margin:0 0 .8rem;line-height:1.45}#view .hcard h3{margin:0 0 .5rem}
+ol.hcard{list-style:none;counter-reset:n}ol.hcard li{counter-increment:n;display:flex;gap:.8rem}ol.hcard li+li{margin-top:.9rem}ol.hcard li::before{content:counter(n);flex:none;width:1.75rem;height:1.75rem;border-radius:99px;display:grid;place-items:center;background:var(--sel);color:var(--key);font-weight:800}ol.hcard li>span{min-width:0;padding-top:.12rem}
+.hcard ul{margin:0;padding-left:1.1rem}.hcard ul li+li{margin-top:.55rem}.hcard ul li::marker{color:var(--key)}
+.hi{display:inline-grid;vertical-align:-.3em;color:var(--key)}.hi svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hsw{display:grid;grid-template-columns:5.2rem 1fr;gap:.9rem;align-items:center}.hsw+.hsw{margin-top:.95rem}.hsw .pill{justify-self:start}.hsw small{display:block;color:var(--mute);font-size:.92rem}
+/* sample budget */
+#sbar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin:.5rem .7rem .2rem;padding:.45rem .5rem .45rem 1.1rem;border-radius:22px;background:var(--btn);color:var(--bt);flex:none}#sbar[hidden]{display:none}
+#sbar span{min-width:0;line-height:1.25}#sbar b,#sbar small{display:block}#sbar small{font-size:.82rem}
+#sbar button{flex:none;border:0;border-radius:99px;min-height:44px;padding:.3rem 1.05rem;background:var(--card);color:var(--ink);font-weight:800;white-space:nowrap}
+@media(min-width:601px){#sbar{position:sticky;top:.5rem;z-index:12;margin:.5rem 0}}
+.su .trys{width:100%;min-height:54px;border-radius:99px;border:0;background:var(--sel);color:var(--key);font-weight:800;margin-top:.6rem}
 </style>
 </head>
 <body>
 <main>
 <b>Common Cents</b>
 <div class="row" id="tabs"></div>
+<div id="sbar" role="note" hidden></div>
 <div id="view">Loading…</div>
 <p id="note" role="status"></p>
 </main>
@@ -731,6 +747,7 @@ function chooseOne(title,opts,value,onPick){
   p.onclick=e=>{if(e.target===p)closeChoice()};p.replaceChildren(box);p.hidden=false;box.focus({preventScroll:true});
 }
 function save(key){
+  if(sampling){sampling.changed=true;return} // the sample lives in memory only
   const data=key==='meta'?meta:{list:tx[key.slice(2)]||[]};
   if(!col){try{if((localStorage.getItem('cc-active')||'')!==(meta.bid||''))return say('You switched budgets in another window. Reload to continue.');localStorage.setItem('jars2',JSON.stringify({meta,tx}))}catch(e){say('This browser can’t save this.')}return}
   const copy=JSON.parse(JSON.stringify(data));
@@ -1084,7 +1101,7 @@ function readBackup(text){
 const BKEY='cc-backup',inDays=n=>iso(new Date(new Date().setDate(new Date().getDate()+n)));
 const bkey=()=>BKEY+(meta.bid?':'+meta.bid:'');
 const remind=()=>{try{return JSON.parse(localStorage.getItem(bkey()))||{}}catch(e){return {}}};
-function setRemind(v){try{localStorage.setItem(bkey(),JSON.stringify({...remind(),...v}))}catch(e){}}
+function setRemind(v){if(sampling)return;try{localStorage.setItem(bkey(),JSON.stringify({...remind(),...v}))}catch(e){}}
 const backedUp=()=>setRemind({last:iso(new Date()),next:inDays(30)});
 async function saveFile(){
   const name='common-cents-'+(budgets.length?budgetName().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-':'')+iso(new Date())+'.json',file=new File([JSON.stringify({meta,tx})],name,{type:'application/json'});
@@ -1097,7 +1114,7 @@ function weekIn(){
   const d=new Date(Math.min(t,...made));d.setDate(d.getDate()+7);return iso(d);
 }
 function reminder(){
-  if(col||!all().length)return '';
+  if(col||sampling||!all().length)return '';
   const {last,next}=remind();
   const due=next||weekIn();
   if(!next)setRemind({next:due});
@@ -1116,8 +1133,47 @@ async function copies(mode,fn){
 const copyList=async()=>(await copies('readonly',s=>s.getAll())).filter(c=>(c.bid||'')===(meta.bid||'')).sort((a,b)=>b.at-a.at);
 const isBefore=c=>c.id.startsWith('before'),copyId=k=>k+(meta.bid?'|'+meta.bid:'');
 const snapshot=k=>({id:copyId(k),bid:meta.bid||'',at:Date.now(),count:all().length,text:JSON.stringify({meta:{...meta,undo:undefined,redo:undefined},tx})});
+// ---- the sample budget: opens over the real one, which waits untouched, and is gone once you leave or close the app
+let sampling=null;
+function sampleBudget(){
+  const now_=new Date(),day=n=>iso(new Date(now_.getFullYear(),now_.getMonth(),now_.getDate()+n)),m=thisMonth(),m0=day(-57).slice(0,7),first=m+'-01',list=[];let n=0;
+  const cat=(id,group,name,target=0)=>({id,group,name,target,used:true}),t=(on,payee,amt,cat,acct,x={})=>list.push({id:'smp'+(++n),date:day(on),payee,memo:'',amt,cat,acct,...x});
+  const move=(on,amt,from,to,cat='')=>{const xfer='smpx'+n;t(on,'Transfer',-amt,cat,from,{xfer});t(on,'Transfer',amt,'',to,{xfer})};
+  const start=(acct,amt)=>list.push({id:'start-'+acct,date:day(-57),payee:'Starting balance',amt,cat:'',acct}),assigned={},log=[];
+  const give=(k,o,why,on)=>Object.entries(o).forEach(([id,v])=>{const a=assigned[k]=assigned[k]||{};a[id]=(a[id]||0)+v;log.push({on,at:Date.now(),m:k,id,v,why})});
+  const pay=on=>{const split={tithe:19000,save:76950,family:17100};t(on,'Paycheck',190000,'','chk',{split,tax:0,logged:true});give(day(on).slice(0,7),split,'Paycheck',day(on))};
+  start('chk',120000);start('sav',300000);start('visa',-18000);start('loan',-850000);start('roth',1200000);
+  pay(-44);t(-42,'Grocery store',-8642,'food','chk');t(-40,'Gas station',-4110,'gas','visa');move(-36,20000,'chk','sav');t(-32,'Gift shop',-5499,'gifts','visa',{memo:'Birthday present'});
+  t(-25,'Car insurance',-11800,'ins','chk');move(-23,27500,'chk','loan','car');t(-21,'Movie streaming',-1549,'subs','visa',{sub:'smpsub'});t(-18,'Church',-19000,'tithe','chk');pay(-17);
+  t(-16,'Grocery store',-9215,'food','visa');move(-14,29158,'chk','visa');move(-13,15000,'chk','roth','ret');t(-11,'Online store',2499,'spend','visa',{memo:'Refund for a return'});t(-10,'Birthday money',5000,'','chk');
+  t(-9,'Pizza night',-3860,'spend','visa');t(-6,'Gas station',-4425,'gas','visa');t(-4,'Market change',18640,'','roth',{mkt:true});t(7,'Concert tickets',-6000,'spend','visa');
+  list.push({id:'smpint',date:first,payee:'Interest (estimate)',memo:'',amt:-4179,cat:'',acct:'loan',mkt:true});
+  give(m0,{save:300000,food:30000,gas:4000,spend:15000,gifts:10000,ins:11800,car:27500,subs:1549,ret:15000},'Typed in',day(-44));give(m,{food:25000,gas:4000,spend:15000,gifts:4000,ins:11800,car:27500,subs:1549,ret:15000},'Typed in',day(-1));
+  const cats=[cat('food','Everyday Spending','Food',30000),cat('spend','Everyday Spending','Spending',15000),cat('family','Bills','Family Contribution'),cat('gas','Bills','Gas'),{...cat('ins','Bills','Car Insurance',11800),every:'d',goal:{amt:70800,by:addMonths(m,6),since:m,yearly:true}},cat('car','Bills','Car Payment',27500),cat('subs','Bills','Subscriptions',1549),cat('save','Everyday Savings','Savings'),cat('ret','Everyday Savings','Retirement'),cat('tithe','Giving','Tithe'),cat('gifts','Giving','Gifts')];
+  const tx={};list.forEach(x=>(tx[x.date.slice(0,7)]=tx[x.date.slice(0,7)]||[]).push(x));
+  return {tx,meta:{accounts:[{id:'chk',name:'Checking'},{id:'sav',name:'Savings'},{id:'visa',name:'Visa',type:'Credit'},{id:'loan',name:'Car loan',type:'Loan',loan:{rate:5.9,pay:27500,orig:0,next:addMonths(m,1)}},{id:'roth',name:'Roth IRA',type:'Tracking',asOf:day(-4)}],cats,assigned,log,w2:true,setup:4,
+    custom:{tithe:{to:'tithe',rate:10},save:{to:'save',rate:45},family:{to:'family',rate:10}},subs:[{id:'smpsub',cat:'subs',name:'Movie streaming',amt:1549,every:'m',date:day(-21),day:Number(day(-21).slice(8))}]}};
+}
+function freshView(){
+  month=thisMonth();tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;delAcct=iconPick=null;loanMore=false;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();clearTimeout(noteTimer);say('');
+}
+function openSample(){
+  if(sampling||col)return;
+  sampling={meta,tx,fresh:!!setup};({meta,tx}=sampleBudget());setup=null;$('setup').hidden=true;$('setup').replaceChildren();
+  freshView();render();$('view').scrollTop=0;
+}
+function leaveSample(){
+  const go=()=>{const {fresh}=sampling;({meta,tx}=sampling);sampling=null;closePicker();freshView();render();$('view').scrollTop=0;if(fresh)startSetup()};
+  if(!sampling.changed)return go();
+  closePad(true);render();
+  budgetSheet('Leave the sample?',h('p',{style:'margin:.2rem 0 .8rem'},'Anything you added or changed in the sample will be deleted.'+(sampling.fresh?'':' Your own budget is still here, just how you left it.')),btn(sampling.fresh?'Leave and set up mine':'Leave the sample',go,'go'),btn('Stay here',closePicker,'rm plainb'));
+}
+function sampleBar(){
+  const el=$('sbar');el.hidden=!sampling;if(!sampling)return el.replaceChildren();
+  el.replaceChildren(h('span',{},h('b',{},'This is a sample'),h('small',{},'Nothing here is saved')),btn(sampling.fresh?'Set up mine':'Back to mine',leaveSample));
+}
 async function dailyCopy(){
-  if(col||!(all().length||Object.values(meta.assigned).some(a=>Object.values(a).some(Boolean))))return;
+  if(col||sampling||!(all().length||Object.values(meta.assigned).some(a=>Object.values(a).some(Boolean))))return;
   const copy=snapshot(iso(new Date()));
   try{
     const daily=(await copyList()).filter(c=>!isBefore(c));
@@ -1126,9 +1182,10 @@ async function dailyCopy(){
   }catch(e){}
 }
 document.addEventListener('dblclick',e=>{if(!e.target.closest?.('input,textarea'))e.preventDefault()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!sampling&&!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
 // swaps in another budget, keeping the current one as a copy first
 async function replaceWith(v){
+  if(sampling)return;
   if(all().length){try{const c=snapshot('before');await copies('readwrite',s=>{s.put(c)})}catch(e){}}
   const {bid,bname}=meta;meta=v.meta;tx=v.tx;delete meta.bid;delete meta.bname;if(bid)meta.bid=bid;if(bname)meta.bname=bname;
   delete meta.undo;delete meta.redo;acctView='';acctChosen=false;picked=null;shown=null;moving=null;backing=false;say('');save('meta');
@@ -1224,7 +1281,7 @@ function setupCat(c,group){
 }
 function drawSetup(stay){
   const u=setup,el=$('setup'),top=stay?el.querySelector('.mid')?.scrollTop||0:0,err=h('p',{className:'err',role:'status'});
-  const go=n=>{u.step=n;drawSetup()},mid=h('div',{className:'mid'});let title='',sub='',next='Next',onNext=()=>go(u.step+1),link=btn('Back',()=>go(u.step-1),'lnk');
+  const go=n=>{u.step=n;drawSetup()},mid=h('div',{className:'mid'});let title='',sub='',next='Next',more='',onNext=()=>go(u.step+1),link=btn('Back',()=>go(u.step-1),'lnk');
   if(u.step===0){
     const file=h('input',{type:'file',accept:'.json,application/json,text/plain',hidden:true,onchange:async()=>{
       const f=file.files[0];file.value='';if(!f)return;let v;try{v=readBackup(await f.text())}catch(e){err.textContent='That isn’t a Common Cents backup file.';return}
@@ -1232,6 +1289,7 @@ function drawSetup(stay){
     }});
     mid.append(h('div',{className:'wl'},h('img',{src:'icon.png',alt:''}),h('h1',{},u.again?'New budget':'Common Cents'),h('p',{className:'sub'},u.again?budgetName()+' stays saved. You can switch between them anytime.':'Give every dollar a job. Setup takes about a minute.'),u.again?h('label',{className:'nb'},'Name this budget',h('input',{value:u.name,ariaLabel:'Budget name',autocomplete:'off',oninput:e=>{u.name=e.target.value}})):''),file);
     next='Get started';if(u.again)onNext=()=>{if(!u.name.trim())return err.textContent='Give it a name.';go(1)};link=u.again?btn('Cancel',endSetup,'lnk'):btn('Restore from a backup',()=>file.click(),'lnk');
+    if(!u.again&&!col)more=btn('Try a sample budget',openSample,'trys');
   }else if(u.step===1){
     title='What do you have?';sub='Add your accounts and what’s in each one today.';
     mid.append(h('div',{className:'card'},...u.accts.map((a,i)=>{
@@ -1258,7 +1316,7 @@ function drawSetup(stay){
       const o=btn('',()=>{u.w2=v;drawSetup(true)},'op');o.append(h('span',{className:'ck'},u.w2===v?'✓':''),h('span',{},a,h('small',{},b)));o.setAttribute('role','radio');o.ariaChecked=String(u.w2===v);mid.append(o)});
     if(!u.w2)mid.append(h('div',{className:'gt',style:'margin-top:1rem'},'Taxes set aside from each paycheck'),h('div',{className:'card'},...RATES.filter(r=>TAXES.includes(r[0])).map(r=>h('div',{className:'rw'},h('span',{style:'flex:1'},r[4]),h('b',{},r[1]+'%')))));
   }
-  el.replaceChildren(h('div',{className:'su'},u.step?h('div',{className:'dots',role:'img',ariaLabel:'Step '+u.step+' of 3'},...[1,2,3].map(n=>h('i',{className:n<=u.step?'f':''}))):'',title?h('h1',{},title):'',sub?h('p',{className:'sub'},sub):'',mid,h('div',{className:'foot'},err,btn(next,()=>{err.textContent='';onNext()},'go'),link)));
+  el.replaceChildren(h('div',{className:'su'},u.step?h('div',{className:'dots',role:'img',ariaLabel:'Step '+u.step+' of 3'},...[1,2,3].map(n=>h('i',{className:n<=u.step?'f':''}))):'',title?h('h1',{},title):'',sub?h('p',{className:'sub'},sub):'',mid,h('div',{className:'foot'},err,btn(next,()=>{err.textContent='';onNext()},'go'),more,link)));
   el.hidden=false;mid.scrollTop=top;
 }
 // more than one budget: the open one is saved as before, the others wait in their own storage
@@ -1275,12 +1333,13 @@ async function loadBudgets(){
 const keepCurrent=()=>budgetStore('readwrite',s=>{s.put({id:'b:'+(meta.bid||''),name:budgetName(),at:Date.now(),count:all().length,text:JSON.stringify({meta:{...meta,undo:undefined,redo:undefined},tx})})});
 // opens a budget only after the current one is safely stored
 async function openBudget(v){
+  if(sampling)return false;
   try{await keepCurrent()}catch(e){say('Your current budget couldn’t be stored, so nothing was changed.');return false}
   fixStart(v.meta);const was=meta.bid||'';
   try{localStorage.setItem('cc-active',v.meta.bid||'');localStorage.setItem('jars2',JSON.stringify(v))}
   catch(e){try{localStorage.setItem('cc-active',was)}catch(e){}say('There isn’t room to open that budget, so nothing was changed.');return false}
   meta=v.meta;tx=v.tx;delete meta.undo;delete meta.redo;
-  month=iso(new Date()).slice(0,7);tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();say('');
+  month=iso(new Date()).slice(0,7);tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();say('');
   addInterest();await loadBudgets();render();dailyCopy();return true;
 }
 async function switchBudget(id){
@@ -1318,10 +1377,138 @@ addEventListener('storage',e=>{if(e.key==='cc-active'&&!col)location.reload()});
 let shown=null,hidden=false,showAs=true;const shut=new Set();
 try{showAs=localStorage.getItem('cc-assigned')!=='0'}catch(e){} // on this device only, never part of the budget
 try{hidden=localStorage.getItem('cc-hide')==='1'}catch(e){}
+// ---- How to use: each topic is [id, icon, title, short line, steps, notes, button, where the button goes]
+// **bold** marks what to tap, and {Eye} draws that icon
+let helping=null;
+const helpGo=(t,then)=>()=>{helping=null;tab=t;month=thisMonth();acctOpen=null;then?.();render();$('view').scrollTop=0};
+const HELP=[
+['Start here',[
+  ['idea','Target','How it works','Give every dollar a job',[
+    'When you get paid, the money shows up as **Ready to assign**.',
+    'You split it between your categories, like Food and Gas, until Ready to assign is $0. Then it hides until there’s more.',
+    'When you spend, you pick a category and that category goes down.',
+    'Before you buy something, look at its category. That’s how much you have left to spend on it.'],
+    ['Money you don’t spend stays in its category and carries over to next month.'],'Go to my budget',helpGo('Budget')],
+  ['accounts','Accounts','Add your accounts','Bank, cards, loans and investments',[
+    'Go to **Accounts** and tap **+ Add**.',
+    'Pick what you’re adding, then give it a name and enter how much is in it or how much you owe today.',
+    'To change a name, icon, type or starting balance later, tap **Edit**.'],
+    ['Net worth at the top is everything you have, minus everything you owe.','Bank and investment accounts can be deleted only when they have no transactions. Cards and loans can be deleted even if they have some.'],'Go to Accounts',helpGo('Accounts')],
+  ['assign','Budget','Assign your money','Put money into your categories',[
+    'On the **Budget** tab, tap a category.',
+    'Type how much to put in it, then tap **Done**. The + and − keys can add to or take from what’s there.',
+    'Keep going until Ready to assign is $0.'],
+    ['Made a mistake? Tap **Undo**. Undo and Redo work until you close the app.','If you assign more than you have, Ready to assign turns red. A button under it offers to take the extra back for you.','Use the arrows at the top to see other months.'],'Go to my budget',helpGo('Budget')]]],
+['Every day',[
+  ['add','Add','Add a transaction','When you spend or get money',[
+    'Tap **+ Transaction**, type the amount and tap **Done**.',
+    'It starts as **Outflow**, which is money you spent. Tap it to switch to **Inflow** for money you got, or **Transfer** to move money between your accounts.',
+    'Fill in who you paid, the category and the account.',
+    'Tap **Add transaction**.'],
+    ['The app remembers who you’ve paid before and fills in the category for you.','A transaction with a future date waits under Pending, but it already counts in the account’s balance.'],'Add one now',()=>{helping=null;render();openSheet()}],
+  ['fix','Pencil','Find, fix or delete one','Search and clean up transactions',[
+    'Go to **Transactions**. Type in **Search**, or tap the account name to see just one account.',
+    'Tap a transaction to change it or delete it.',
+    'To delete a few at once, tap **Select**, tap each one, then tap **Delete**.'],
+    ['While you’re selecting, the total of the ones you picked shows at the bottom.'],'Go to Transactions',helpGo('Transactions')],
+  ['pay','Paycheck','Split a paycheck','Let the app divide your pay',[
+    'Go to **Paycheck** and enter the amount and the date.',
+    'Check how it will be split.',
+    'Tap **Split this paycheck**. It adds the pay to your main bank account and puts each part in its category.',
+    'What’s left goes to Ready to assign for you to split up.'],
+    ['To change the percentages, tap {Gear}, then **Adjust rates and categories**. Savings, giving and family contribution can be a percent or a set dollar amount.','If taxes already come out of your pay, tap {Gear} and check **W-2 job**.','To type over an amount your paycheck filled in, turn on **☰ > Edit paycheck amounts**.'],'Go to Paycheck',helpGo('Paycheck')],
+  ['colors','Tick','What the colors mean','Green, yellow, red and gray',[],
+    [],'Go to my budget',helpGo('Budget')],
+  ['move','Swap','Move money','Cover a category that went over',[
+    'On the **Budget** tab, tap **Move money**.',
+    'Pick where it comes from and where it goes.',
+    'Type the amount and tap **Done**.'],
+    ['You can also tap a category first, then **Move money** above the number keys.','To see where money was assigned or moved, open **☰ > Assignment history**.'],'Go to my budget',helpGo('Budget')]]],
+['Plan ahead',[
+  ['targets','Targets','Set targets','How much each category needs',[
+    'Go to **Targets** and enter an amount for a category.',
+    'Pick how often: weekly, biweekly, monthly or **By a date**.',
+    'With **By a date**, enter the total and when you need it. The app works out how much to save each month.',
+    'When you have money to assign, open **☰ > Fill targets** and the app fills them for you, from the top down.'],
+    ['Fill targets stops when Ready to assign runs out.'],'Go to Targets',helpGo('Targets')],
+  ['subs','History','Track subscriptions','Get reminded on the day they’re due',[
+    'You need a category with “Subscription” in its name. You can add one in **☰ > Organize categories**.',
+    'Add the payment with **+ Transaction** and pick that category.',
+    'Set **Repeats** to weekly, biweekly, monthly or yearly, then save it.',
+    'On the day it’s due, it shows at the top of your Budget tab. Tap **Add** to record it.'],
+    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','To stop tracking one, go to **Targets** and tap **Remove** next to it.'],'Go to Targets',helpGo('Targets')]]],
+['Cards, loans and investments',[
+  ['cards','card','Use a credit card','See what’s set aside to pay it',[
+    'When you buy something, add it with the card as the account and pick the category for what you bought.',
+    'That money leaves the category and is set aside for the card. You’ll see it under **Set aside for cards** on the Budget tab.',
+    'To pay the card, tap it, then tap **Pay card**. The amount you owe is already filled in.'],
+    ['Paying the card doesn’t need a category, because the money was already taken out when you bought something.','If it says you’re short, a category went over or you assigned more than you have. Open the card and tap **Cover** to fix it.'],'Go to Accounts',helpGo('Accounts')],
+  ['loans','cash','Pay down a loan','See what’s left and when you’ll be done',[
+    'Go to **Accounts > + Add** and pick **Loan**. Enter what you owe, your monthly payment and the interest rate if you know it.',
+    'Each time you pay, open the loan and tap **I made my payment**.',
+    'Pick the category it comes out of. The app remembers it for next time.'],
+    ['If you entered a rate, the app estimates the interest and adds it on the 1st of each month.','If your statement says something different, open the loan and tap **More**, then **Fix the balance**.'],'Go to Accounts',helpGo('Accounts')],
+  ['invest','chart','Track an investment','Retirement and other savings',[
+    'Go to **Accounts > + Add** and pick **Investment or retirement**.',
+    'When its value changes, open it and tap **Update balance**.',
+    'When you put money in, add a **Transfer** to it from your bank account and pick a category.'],
+    ['Its page shows how much you put in and how much came from the market.','It counts in your net worth but not in your budget.'],'Go to Accounts',helpGo('Accounts')]]],
+['See and organize',[
+  ['reports','Reports','Read your reports','Where your money goes',[
+    '**Spending Breakdown** shows which categories you spent the most on.',
+    '**Income vs. Spending** compares what came in with what went out.',
+    '**Net Worth** is what you have minus what you owe.',
+    '**Age of Money** is about how many days your money sits before you spend it. Higher is better.'],
+    ['Tap **All accounts** at the top to choose which accounts count.'],'Go to Reports',helpGo('Reports')],
+  ['organize','Grab','Organize categories','Add, move, rename or archive',[
+    'Open **☰ > Organize categories**.',
+    'Tap **+** next to a group to add a category, or **+ Group** to add a group.',
+    'Drag the lines on the right to move something.',
+    'Tap a name to rename or archive it.'],
+    ['Archiving hides something but keeps its past transactions. Money left in it goes back to Ready to assign.','To bring something back, open **☰ > Archived**.'],'Organize now',helpGo('Budget',()=>{organizing=true})],
+  ['look','Moon','Change how it looks','Light, dark and hidden amounts',[
+    'Open **☰** and pick **Auto**, **Light** or **Dark**. Auto follows your phone.',
+    'Tap {Eye} to hide your amounts when someone might see your screen. Tap it again to show them.',
+    'Turn **☰ > Show assigned** on or off to choose whether each category shows how much you assigned.'],
+    [],'Open the menu',helpGo('Budget',()=>{menuOpen=true})]]],
+['Keep it safe',[
+  ['backup','Save','Back up your budget','It’s only saved on this device',[
+    'Open **☰ > Backup** and tap **Save a backup file**.',
+    'Keep the file somewhere safe, like iCloud Drive or Google Drive.',
+    'To use it on a new phone, open the app there and tap **Restore from a backup** on the welcome screen.'],
+    ['You can also restore from **☰ > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device don’t show up on another.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
+  ['budgets','NewDoc','Keep more than one budget','Start fresh without losing anything',[
+    'Open **☰ > New budget** and follow the steps.',
+    'To go back and forth, open **☰ > Switch budget**.'],
+    ['Each budget has its own accounts, categories and backup file.'],'Open the menu',helpGo('Budget',()=>{menuOpen=true})]]]];
+const helpIcon=k=>{const i=h('span',{className:'aicon'});i.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+(PADICONS[k]||TABICONS[k]||AICONS[k][2])+'</svg>';return i};
+const helpText=t=>t.split(/(\*\*.+?\*\*|\{\w+\})/).filter(Boolean).map(x=>{
+  if(x.startsWith('**'))return h('b',{},x.slice(2,-2));
+  if(x[0]!=='{')return x;
+  const i=h('span',{className:'hi',role:'img',ariaLabel:{Eye:'the eye button',Gear:'the settings button'}[x.slice(1,-1)]});i.innerHTML=svgOf(x.slice(1,-1));return i;
+});
+function sampleRow(){const b=btn('',openSample,'mi');b.append(helpIcon('Eye'),h('span',{},'Try a sample budget',h('small',{},'Look around with made-up numbers. Yours won’t change.')),h('i',{className:'more'}));return b}
+function openHelp(id){helping=id;menuOpen=false;render();$('view').scrollTop=0}
+function helpPage(){
+  const flat=HELP.flatMap(x=>x[1]),at=flat.findIndex(x=>x[0]===helping),done=btn('Done',()=>{helping=null;render();$('view').scrollTop=0},'on');
+  const row=x=>{const b=btn('',()=>openHelp(x[0]),'mi');b.append(helpIcon(x[1]),h('span',{},x[2],h('small',{},x[3])),h('i',{className:'more'}));return b};
+  const flat_=x=>sampling&&(x[0]==='backup'||x[0]==='budgets');
+  if(at<0)return [h('div',{className:'head'},h('h1',{},'How to use'),done),h('p',{className:'orghint'},'New here? Start with the first three.'),sampling||col?'':h('div',{className:'card menu flat helps'},sampleRow()),...HELP.flatMap(([g,list])=>[h('h3',{},g),h('div',{className:'card menu flat helps'},...list.map(row))])];
+  const [id,k,title,sub,steps,notes,label,go]=flat[at],next=flat[at+1],back=btn('All topics',()=>openHelp(''),'hback');back.prepend(h('i',{className:'chev'}));
+  const sw=(cls,amt,name,text)=>h('div',{className:'hsw'},h('span',{className:'pill '+cls},amt),h('span',{},h('b',{},name),h('small',{},text)));
+  return [h('div',{className:'head'},back,done),
+    h('div',{className:'htitle'},helpIcon(k),h('div',{},h('h1',{},title),h('p',{},sub))),
+    id==='colors'?h('div',{className:'card hcard'},sw('ok','$45.00','Green','There’s money here to spend.'),sw('under','$20.00','Yellow','It still needs money to reach its target this month. On a card, you’re short of what you owe.'),sw('over','-$5.00','Red','You spent more than it had. Move money in to cover it.'),sw('zero','$0.00','Gray','Nothing in it right now.')):h('ol',{className:'card hcard'},...steps.map(t=>h('li',{},h('span',{},...helpText(t))))),
+    notes.length?h('div',{className:'card hcard'},h('h3',{},'Good to know'),h('ul',{},...notes.map(t=>h('li',{},...helpText(t))))):'',
+    flat_(flat[at])?'':h('div',{className:'row'},btn(label,go,'wide')),
+    next?h('div',{className:'card menu flat helps'},row(['',next[1],'Next: '+next[2],next[3]].map((v,i)=>i?v:next[0]))):''];
+}
 function budget(){
   if(pad_&&!meta.cats.some(c=>c.id===pad_.id&&!gone(c)))pad_=null;
+  if(helping!==null)return helpPage();
   if(organizing)return organize();
   if(histCat!==null)return historyList();
+  if(sampling)backing=false;
   if(backing)return backup();
   const future=month>iso(now).slice(0,7),monthOnly=Math.max(0,sum((tx[month]||[]).filter(income).map(t=>t.amt))-sum(Object.values(meta.assigned[month]||{})));
   const preset=new Set(RATES.filter(active).map(r=>meta.custom?.[r[0]]?.to||meta.cats.find(c=>c.group.toLowerCase()===r[3].toLowerCase()&&c.name.toLowerCase()===r[4].toLowerCase())?.id||r[0]));
@@ -1371,9 +1558,10 @@ function budget(){
     archived().length?item('Box','Archived',()=>{render();archivedSheet()},archived().length+(archived().length===1?' category':' categories')):'',
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
     item('History','Assignment history',()=>{histCat='';render()}),
-    item('Save','Backup',()=>{backing=true;render()}),
+    sampling?'':item('Save','Backup',()=>{backing=true;render()}),
     look,seeAs,editPay,
-    ...(col?[]:[budgets.length?item('Stack','Switch budget',()=>{render();budgetList()},'Open now: '+budgetName()):'',item('NewDoc','New budget',()=>{render();startSetup(true)},'Your current budget is kept')]));
+    ...(col||sampling?[]:[budgets.length?item('Stack','Switch budget',()=>{render();budgetList()},'Open now: '+budgetName()):'',item('NewDoc','New budget',()=>{render();startSetup(true)},'Your current budget is kept')]),
+    item('Help','How to use',()=>openHelp(''),'A guide to every feature'));
   const banner=!free?'':h('div',{className:'banner '+(free<0?'over':'ok')},h('b',{},show(free)),h('span',{},'Ready to assign'));
   const stepBtn=(label,from,to,sign)=>Object.assign(btn(label,()=>{closePad(false);step(from,to,sign)}),{disabled:!(meta[from]||[]).length});
   const tools=h('div',{className:'tools'},iconText(stepBtn('Undo','undo','redo',-1),'Undo'),iconText(btn('Move money',()=>{closePad(true);render();startMove()}),'Swap'),iconText(stepBtn('Redo','redo','undo',1),'Redo',true));
@@ -1403,6 +1591,7 @@ const PADICONS={
   Grab:'<path d="M5 8h14M5 12h14M5 16h14"/>',
   Add:'<path d="M12 5v14M5 12h14"/>',
   Moon:'<path d="M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
+  Help:'<circle cx="12" cy="12" r="9"/><path d="M9.300 9.300a2.700 2.700 0 1 1 3.900 2.400c-.8.4-1.200.9-1.200 1.800M12 16.600v.1"/>',
   Box:'<path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/>',
   Folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>',
   Target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',
@@ -2227,7 +2416,7 @@ const TABICONS={
   Reports:'<path d="M5 20v-7M12 20V4M19 20v-11"/>',
   Targets:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'};
 function tabButton(t){
-  const b=btn('',()=>{closePad(true);picked=null;sureDel=false;organizing=false;acctOpen=null;menuOpen=false;tab=t;arm=null;render();$('view').scrollTop=0},t===tab?'on':'');
+  const b=btn('',()=>{closePad(true);picked=null;sureDel=false;organizing=false;helping=null;acctOpen=null;menuOpen=false;tab=t;arm=null;render();$('view').scrollTop=0},t===tab?'on':'');
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+TABICONS[t]+'</svg><span>'+t+'</span>';
   return b;
 }
@@ -2241,6 +2430,7 @@ document.addEventListener('input',e=>{
   if(clean!==i.value)i.value=clean;
 },true);
 function render(){
+  sampleBar();
   $('tabs').replaceChildren(...Object.keys(TABICONS).map(tabButton));
   $('view').replaceChildren(...(tab==='Budget'?budget():tab==='Targets'?targets():tab==='Paycheck'?paycheck():tab==='Reports'?reports():tab==='Accounts'?accounts():register()));
   shrink();
