@@ -673,6 +673,8 @@ div.mi{cursor:default}.menu .mi .seg{flex:none;border-color:var(--rowline);borde
 .trk .now+.aside+.prog i{background:#4f9d3c}
 .lt{display:flex;justify-content:space-between;align-items:center;gap:.7rem;width:100%;border:0;border-top:1px solid var(--rowline);border-radius:0;background:none;padding:.6rem 0;text-align:left;font-weight:600;color:var(--ink)}.lt>span{min-width:0;overflow-wrap:anywhere}.lt small{display:block;color:var(--mute);font-weight:400;font-size:.84rem}.lt b{white-space:nowrap}
 .pick .opt.addk{min-height:62px}.addk small{display:block;color:var(--mute);font-size:.84rem}.pick .opt.addk span.aicon{flex:none}.pick .opt.addk span:not(.aicon){flex:1;min-width:0}
+.edit .rm.plainb{color:var(--ink)}.archh{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 .4rem}.lnkb{border:0;background:none;color:var(--key);min-height:44px}
+.archr{justify-content:space-between;gap:.6rem;min-height:56px}.archr span{min-width:0;overflow-wrap:anywhere}.bb{flex:none;border:0;border-radius:99px;background:var(--sel);color:var(--key);min-height:40px;padding:.3rem .95rem}
 </style>
 </head>
 <body>
@@ -744,18 +746,23 @@ const ready=(at=month)=>{
 };
 const thisMonth=()=>iso(new Date()).slice(0,7);
 // A purchase takes money out of its category, and that money waits here to pay the card.
-// It only falls short when a category went over (its newest spending is what isn't covered) or too much was assigned.
+// It falls short by whatever categories went over, since that money has already been spent, or if too much was assigned.
 function cardState(){
   const m=thisMonth(),st=new Map(meta.accounts.filter(a=>a.type==='Credit').map(a=>[a.id,{owe:Math.max(0,-acctSum(a.id,m+'-31')),short:0,why:[],free:false}]));
   if(!st.size)return st;
-  const past=all().filter(t=>t.date.slice(0,7)<=m).reverse().sort((a,b)=>b.date.localeCompare(a.date));
-  meta.cats.forEach(c=>{
-    let over=-available(c.id,m);
-    if(over>0)for(const t of past){if(!over)break;if(t.cat!==c.id||t.amt>=0)continue;const take=Math.min(over,-t.amt),s=st.get(t.acct);over-=take;if(s&&s.short<s.owe){s.short=Math.min(s.owe,s.short+take);if(!s.why.includes(c.id))s.why.push(c.id)}}
-  });
+  const went=meta.cats.map(c=>[c.id,Math.max(0,-available(c.id,m))]).filter(x=>x[1]);let pool=sum(went.map(x=>x[1]));
+  st.forEach(s=>{const take=Math.min(pool,s.owe);if(take>0){s.short=take;pool-=take;s.why=went.map(x=>x[0])}});
   let gap=Math.max(0,-ready(m));
   st.forEach(s=>{const take=Math.min(gap,s.owe-s.short);if(take>0){s.short+=take;gap-=take;s.free=true}s.set=s.owe-s.short});
+  st.forEach((s,id)=>{s.extra=available('card:'+id,m);s.set+=s.extra;const used=Math.min(s.short,Math.max(0,s.extra));s.short-=used;s.over=s.extra-used;if(!s.short){s.why=[];s.free=false}});
   return st;
+}
+const cardCats=()=>meta.accounts.filter(a=>a.type==='Credit').map(a=>({id:'card:'+a.id,name:a.name,group:'Set aside for cards',card:a.id}));
+const catOf=id=>meta.cats.find(c=>c.id===id)||cardCats().find(c=>c.id===id);
+// when a card is deleted or stops being a card, its extra goes back to Ready to assign; returns how to undo that
+function dropExtra(a){
+  const id='card:'+a.id,had=Object.entries(meta.assigned).filter(([,x])=>id in x).map(([m,x])=>[m,x[id]]);
+  had.forEach(([m])=>delete meta.assigned[m][id]);return ()=>had.forEach(([m,v])=>{(meta.assigned[m]=meta.assigned[m]||{})[id]=v});
 }
 const markUsed=id=>{const c=meta.cats.find(x=>x.id===id);if(c)c.used=true};
 function assign(id,v){if(v||assigned(id,month))markUsed(id);(meta.assigned[month]=meta.assigned[month]||{})[id]=v;save('meta')}
@@ -764,10 +771,10 @@ const locked=c=>c.used||Object.values(meta.assigned).some(a=>a[c.id])||all().som
 function logIt(m,id,v,why,on=iso(now)){if(v)meta.log=[...(meta.log||[]),{on,at:Date.now(),m,id,v,why}].slice(-400)}
 let histCat=null;
 function historyList(){
-  const show=v=>hidden?'••••••':(v>0?'+':'')+money(v),nameOf=id=>meta.cats.find(c=>c.id===id)?.name||'Deleted category';
+  const show=v=>hidden?'••••••':(v>0?'+':'')+money(v),nameOf=id=>catOf(id)?.name||(id.startsWith('card:')?'Deleted card':'Deleted category');
   const old=all().filter(t=>t.split&&!t.logged).flatMap(t=>Object.entries(t.split).filter(e=>e[1]).map(([id,v])=>({on:t.date,m:t.date.slice(0,7),id,v,why:'Paycheck'})));
   const rows=[...old,...(meta.log||[])].filter(e=>!histCat||e.id===histCat).reverse().sort((a,b)=>b.on.localeCompare(a.on));
-  const pick=catButton({label:'Show category',value:histCat,cats:meta.cats,extra:[{id:'',name:'All categories'}],onPick:id=>{histCat=id;render()}});
+  const pick=catButton({label:'Show category',value:histCat,cats:[...meta.cats,...cardCats()],extra:[{id:'',name:'All categories'}],onPick:id=>{histCat=id;render()}});
   const out=[h('div',{className:'head'},h('h1',{},'History'),btn('Done',()=>{histCat=null;render()},'on')),h('div',{className:'row'},pick)];
   let last='';
   rows.forEach(e=>{
@@ -790,7 +797,7 @@ function record(why,fn){
 function step(from,to,sign){
   let e=(meta[from]||[]).pop();if(!e)return;
   if(e.ad&&!e.txs){
-    month=e.m;Object.entries(e.ad).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{if(meta.cats.some(c=>c.id===id)){(meta.assigned[m]=meta.assigned[m]||{})[id]=(meta.assigned[m][id]||0)+sign*v;logIt(m,id,sign*v,sign<0?'Undo':'Taken back')}}));
+    month=e.m;Object.entries(e.ad).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{if(catOf(id)){(meta.assigned[m]=meta.assigned[m]||{})[id]=(meta.assigned[m][id]||0)+sign*v;logIt(m,id,sign*v,sign<0?'Undo':'Taken back')}}));
     meta[to]=[...(meta[to]||[]),e];save('meta');return render();
   }
   if(e.txs){
@@ -800,7 +807,7 @@ function step(from,to,sign){
     meta[to]=[...(meta[to]||[]),e];save('meta');return render();
   }
   month=e.m;const a=meta.assigned[month]=meta.assigned[month]||{};
-  Object.entries(e.d).forEach(([id,v])=>{if(meta.cats.some(c=>c.id===id)){a[id]=(a[id]||0)+sign*v;logIt(month,id,sign*v,sign<0?'Undo':'Redo')}});
+  Object.entries(e.d).forEach(([id,v])=>{if(catOf(id)){a[id]=(a[id]||0)+sign*v;logIt(month,id,sign*v,sign<0?'Undo':'Redo')}});
   if(e.cat){
     const here=meta.cats.find(c=>c.id===e.cat.id);
     if(sign<0){if(!here)meta.cats.splice(Math.min(e.at,meta.cats.length),0,{...e.cat});shut.delete(e.cat.group);brief('Brought back '+e.cat.name+'.')}
@@ -827,7 +834,8 @@ function targetOf(c,m){
 }
 const toneOf=(c,m)=>{const av=available(c.id,m);return av<0?'over':targetOf(c,m)>assigned(c.id,m)?'under':av>0?'ok':'zero'};
 const freePill=()=>{const v=ready();return h('span',{className:'pill '+(v<0?'over':v>0?'ok':'zero')},hidden?'••••••':money(v))};
-const catPill=(c,m)=>h('span',{className:'pill '+toneOf(c,m)},hidden?'••••••':money(available(c.id,m)));
+const cardPill=c=>{const s=cardState().get(c.card);return h('span',{className:'pill '+(s.short?'under':s.set>0?'ok':'zero')},hidden?'••••••':money(s.set))};
+const catPill=(c,m)=>c.card?cardPill(c):h('span',{className:'pill '+toneOf(c,m)},hidden?'••••••':money(available(c.id,m)));
 function closePicker(){const p=$('picker');p.hidden=true;p.enter_=null;p.replaceChildren()}
 // extra: choices above the categories, as {id,name,head,free}
 function pickCat({title,value,cats,extra=[],m=month,onPick,pill=catPill,noun='categories'}){
@@ -859,7 +867,7 @@ function pickCat({title,value,cats,extra=[],m=month,onPick,pill=catPill,noun='ca
 }
 // the button that opens the picker; value null means nothing chosen yet
 function catButton({label,value,cats,extra=[],m=month,onPick,before,empty='Select category',pill=catPill,noun}){
-  const c=cats.find(x=>x.id===value)||meta.cats.find(x=>x.id===value),x=extra.find(x=>x.id===value),b=btn('',()=>{before?.();pickCat({title:label,value,cats,extra,m,onPick,pill,noun})},'catbtn'+(c||x?'':' none'));
+  const c=cats.find(x=>x.id===value)||catOf(value),x=extra.find(x=>x.id===value),b=btn('',()=>{before?.();pickCat({title:label,value,cats,extra,m,onPick,pill,noun})},'catbtn'+(c||x?'':' none'));
   b.append(h('span',{},c?c.name:x?x.name:'⊕ '+empty));
   b.ariaLabel=label+': '+(c?c.name:x?x.name:empty);
   return b;
@@ -875,12 +883,13 @@ document.addEventListener('keydown',e=>{
 const openCats=()=>meta.cats.filter(c=>!gone(c)),RTA={id:'',name:'Ready to assign',head:'Inflow',free:true};
 // move money: from and to are category ids, '' for Ready to assign, null for not chosen
 let moving=null;
-function startMove(id){
-  if(id==null)moving={from:ready()>0?'':null,to:null,amt:0};
+function startMove(id,amt=0){
+  if(id?.startsWith?.('card:'))moving={from:null,to:id,amt};
+  else if(id==null)moving={from:ready()>0?'':null,to:null,amt:0};
   else moving=available(id,month)>0?{from:id,to:null,amt:0}:{from:null,to:id,amt:0};
   drawMove();if(id!=null)pickSide(moving.from===null?'from':'to');
 }
-const sideOpts=side=>{const other=moving[side==='from'?'to':'from'];return {label:side==='from'?'Move from':'Move to',value:moving[side],cats:openCats().filter(c=>c.id!==other),extra:other===''?[]:[RTA],onPick:id=>{moving[side]=id;drawMove()}}};
+const sideOpts=side=>{const other=moving[side==='from'?'to':'from'];return {label:side==='from'?'Move from':'Move to',value:moving[side],cats:[...openCats(),...cardCats().filter(c=>side==='to'||available(c.id,month)>0)].filter(c=>c.id!==other),extra:other===''?[]:[RTA],onPick:id=>{moving[side]=id;drawMove()}}};
 function pickSide(side){const o=sideOpts(side);pickCat({...o,title:o.label})}
 function endMove(){moving=null;$('move').hidden=true;$('move').replaceChildren();render()}
 function movePress(k){
@@ -891,7 +900,15 @@ function movePress(k){
 function doMove(){
   const {from:a,to:b,amt:v}=moving;if(a===null||b===null||a===b||!v)return;
   if(v>(a?available(a,month):ready()))return drawMove('There isn’t that much there to move.');
-  record('Moved',()=>{if(a)assign(a,assigned(a,month)-v);if(b)assign(b,assigned(b,month)+v)});endMove();
+  // money for a card first fills whatever left it short, and the rest waits on the card as extra
+  const card=catOf(b)?.card,s=card&&month===thisMonth()?cardState().get(card):null;let left=v;const fixed=[];
+  record('Moved',()=>{
+    if(a)assign(a,assigned(a,month)-v);
+    if(s?.short)s.why.forEach(id=>{const need=Math.min(left,s.short,Math.max(0,-available(id,month)));if(need>0){assign(id,assigned(id,month)+need);s.short-=need;left-=need;fixed.push(catOf(id).name)}});
+    if(s?.free){const need=Math.min(left,Math.max(0,-ready()));left-=need;if(need)fixed.push('what was over-assigned')}
+    if(b&&left)assign(b,assigned(b,month)+left);
+  });endMove();
+  if(card)brief((hidden?'Money':money(v))+' set aside for '+catOf(b).name+'.'+(fixed.length?' It covered '+fixed.join(' and ')+'.':''));
 }
 function drawMove(msg=''){
   const v=moving,el=$('move'),key=(k,l)=>{const b=btn('',()=>movePress(k),l?'op':'');b.append(l?icon(l):k);b.ariaLabel={back:'Delete digit',clear:'Clear amount'}[k]||k;return b};
@@ -918,8 +935,28 @@ const monthBar=()=>h('div',{className:'row mbar'},Object.assign(btn('',()=>shift
 const payCat=r=>meta.cats.find(c=>c.id===meta.custom?.[r[0]]?.to)||meta.cats.find(c=>c.group.toLowerCase()===r[3].toLowerCase()&&c.name.toLowerCase()===r[4].toLowerCase());
 // before a rename or move, lock each paycheck line to its category so it still finds it
 function pinPay(){RATES.forEach(r=>{const c=payCat(r);if(c&&!meta.custom?.[r[0]]?.to){meta.custom=meta.custom||{};(meta.custom[r[0]]=meta.custom[r[0]]||{}).to=c.id}})}
-const groupNames=()=>[...new Set(meta.cats.map(c=>c.group))];
-function tidy(){meta.cats=groupNames().flatMap(g=>meta.cats.filter(c=>c.group===g));save('meta');render()}
+const groupNames=()=>[...new Set(meta.cats.filter(c=>!c.arch).map(c=>c.group))],archived=()=>meta.cats.filter(c=>c.arch);
+// why a category has to stay, or nothing if it can be archived
+const mustStay=c=>RATES.some(r=>payCat(r)===c&&(START[r[0]]||active(r)))?c.name+' is part of every paycheck':(meta.subs||[]).some(x=>x.cat===c.id)?c.name+' has a subscription. Remove that on the Targets tab first':'';
+function archive(list,title){
+  const m=thisMonth(),ids=list.map(c=>c.id),old=Object.entries(meta.assigned).map(([k,a])=>[k,Object.fromEntries(ids.filter(id=>id in a).map(id=>[id,a[id]]))]),log=meta.log;
+  Object.keys(meta.assigned).filter(k=>k>m).forEach(k=>ids.forEach(id=>delete meta.assigned[k][id]));
+  list.forEach(c=>{const v=available(c.id,m);if(v){(meta.assigned[m]=meta.assigned[m]||{})[c.id]=assigned(c.id,m)-v;c.used=true;logIt(m,c.id,-v,'Archived')}c.arch=true});
+  pad_=null;save('meta');render();
+  brief('Archived '+title+'.',()=>{list.forEach(c=>{const x=meta.cats.find(y=>y.id===c.id);if(x)delete x.arch});ids.forEach(id=>Object.values(meta.assigned).forEach(a=>delete a[id]));old.forEach(([k,a])=>{if(Object.keys(a).length)Object.assign(meta.assigned[k]=meta.assigned[k]||{},a)});if(log)meta.log=log;else delete meta.log;save('meta');render()});
+}
+function archiveSheet(list,title){
+  const show=v=>hidden?'••••••':money(v),m=thisMonth(),stay=list.map(mustStay).find(Boolean),later=sum(Object.entries(meta.assigned).filter(([k])=>k>m).flatMap(([,a])=>list.map(c=>a[c.id]||0))),v=sum(list.map(c=>available(c.id,m)))+later,p=t=>h('p',{style:'margin:.2rem 0 .8rem'},t);
+  if(stay||list.length>=meta.cats.filter(c=>!c.arch).length)return budgetSheet('Archive '+title+'?',p(stay?stay+(stay.endsWith('first')?'.':', so it can’t be archived.')+(list.length>1?' You can archive the other categories one at a time.':''):'Keep at least one category in your budget.'),btn('OK',closePicker,'go'));
+  budgetSheet('Archive '+title+'?',p('It’s hidden from your budget, and its past transactions stay. You can bring it back anytime from the ☰ menu.'),v?p(v>0?show(v)+' in it goes back to Ready to assign.':'It’s overspent by '+show(-v)+', which comes out of Ready to assign.'):'',btn('Archive',()=>{closePicker();archive(list,title)},'go'),btn('Cancel',closePicker,'rm plainb'));
+}
+function archivedSheet(){
+  const back=(list,name)=>{list.forEach(c=>delete c.arch);closePicker();tidy();list.forEach(c=>shut.delete(c.group));render();brief('Brought back '+name+'.')};
+  budgetSheet('Archived',...[...new Set(archived().map(c=>c.group))].flatMap(g=>{
+    const list=archived().filter(c=>c.group===g),all_=list.length>1?btn('Bring all back',()=>back(list,g),'lnkb'):'';
+    return [h('div',{className:'archh'},h('b',{},g),all_),h('div',{className:'card'},...list.map(c=>{const b=btn('Bring back',()=>back([c],c.name),'bb');b.ariaLabel='Bring back '+c.name;return h('div',{className:'brow archr'},h('span',{},c.name),b)}))]}));
+}
+function tidy(){const names=[...new Set([...groupNames(),...archived().map(c=>c.group)])];meta.cats=names.flatMap(g=>meta.cats.filter(c=>c.group===g));save('meta');render()}
 // small sheet for a category or group. what: {cat} edit, {group} rename, {into} add a category, {} add a group
 function orgEdit({cat,group,into}){
   const p=$('picker'),names=groupNames(),NEW='\u0000new',err=h('p',{className:'err',role:'status'});
@@ -939,10 +976,10 @@ function orgEdit({cat,group,into}){
     closePicker();tidy();
   };
   let sure=false;
-  const rm=!cat?'':payLine(cat)?h('p',{className:'why'},'This is part of every paycheck, so it can’t be deleted.'):locked(cat)?h('p',{className:'why'},'Can’t be deleted because it has had money in it.'):btn('Delete category',()=>{if(!sure){sure=true;rm.textContent='Tap again to delete';return}closePicker();pinPay();deleteCat(cat);render()},'rm');
+  const rm=!cat?'':payLine(cat)?h('p',{className:'why'},'This is part of every paycheck, so it can’t be deleted.'):locked(cat)?h('p',{className:'why'},'It has had money in it, so it can be archived but not deleted.'):btn('Delete category',()=>{if(!sure){sure=true;rm.textContent='Tap again to delete';return}closePicker();pinPay();deleteCat(cat);render()},'rm');
   const box=h('div',{className:'pick edit',role:'dialog',ariaModal:'true',ariaLabel:title,tabIndex:-1},
     h('div',{className:'grip'},h('b',{},title),Object.assign(btn('✕',closePicker),{ariaLabel:'Close'})),
-    h('div',{className:'in'},...(group!=null?[field('Name',gname)]:cat||into!=null?[field('Name',name),field('Group',pick),newBox]:[field('Group name',gname),field('First category',name)]),err,btn(cat||group!=null?'Save':'Add',done,'go'),rm));
+    h('div',{className:'in'},...(group!=null?[field('Name',gname)]:cat||into!=null?[field('Name',name),field('Group',pick),newBox]:[field('Group name',gname),field('First category',name)]),err,btn(cat||group!=null?'Save':'Add',done,'go'),!cat&&group==null||cat&&payLine(cat)?'':btn(cat?'Archive category':'Archive group',()=>{closePicker();archiveSheet(cat?[cat]:meta.cats.filter(c=>c.group===group&&!c.arch),cat?cat.name:group)},'rm plainb'),rm));
   p.onclick=e=>{if(e.target===p)closePicker()};
   p.replaceChildren(box);p.hidden=false;p.enter_=done;
   (cat||group!=null?box:into!=null?name:gname).focus({preventScroll:true});
@@ -954,10 +991,11 @@ function organize(){
   const hop=(item,dir)=>{const n=near(item,dir);if(!n||dir<0&&item.cat_&&n===list.firstElementChild)return false;dir>0?list.insertBefore(n,item):item.after(n);return true};
   const commit=()=>{
     const kids=[...list.children],before=groupNames();let g='';
-    const order=kids.some(k=>k===list.held_&&k.group_!=null)||list.keyGroup_?kids.filter(k=>k.group_!=null).flatMap(k=>meta.cats.filter(c=>c.group===k.group_)):null;
+    const order=kids.some(k=>k===list.held_&&k.group_!=null)||list.keyGroup_?kids.filter(k=>k.group_!=null).flatMap(k=>meta.cats.filter(c=>c.group===k.group_&&!c.arch)):null;
     pinPay();
-    if(order)meta.cats=order;
-    else{const cats=[];kids.forEach(k=>{if(k.group_!=null)g=k.group_;else{k.cat_.group=g;cats.push(k.cat_)}});meta.cats=cats}
+    const kept=archived();
+    if(order)meta.cats=[...order,...kept];
+    else{const cats=[];kids.forEach(k=>{if(k.group_!=null)g=k.group_;else{k.cat_.group=g;cats.push(k.cat_)}});meta.cats=[...cats,...kept]}
     tidy();
     const lost=before.find(x=>!groupNames().includes(x));if(lost)brief(lost+' was empty, so it was removed.');
   };
@@ -990,14 +1028,14 @@ function organize(){
     const head=h('div',{className:'oh'});head.group_=g;head.dataset.key='g:'+g;
     const add=btn('',()=>orgEdit({into:g}),'sq add');add.innerHTML=svgOf('Add');add.ariaLabel='Add a category to '+g;
     head.append(btn(g,()=>orgEdit({group:g}),'nm'),add,grab(head,g));list.append(head);
-    meta.cats.filter(c=>c.group===g).forEach(c=>{const row=h('div',{className:'oc'});row.cat_=c;row.dataset.key='c:'+c.id;row.append(btn(c.name,()=>orgEdit({cat:c}),'nm'),grab(row,c.name));list.append(row)});
+    meta.cats.filter(c=>c.group===g&&!c.arch).forEach(c=>{const row=h('div',{className:'oc'});row.cat_=c;row.dataset.key='c:'+c.id;row.append(btn(c.name,()=>orgEdit({cat:c}),'nm'),grab(row,c.name));list.append(row)});
   });
   return [h('div',{className:'head'},h('h1',{},'Organize'),h('div',{className:'acctbtns'},btn('+ Group',()=>orgEdit({})),btn('Done',()=>{organizing=false;render()},'on'))),
-    h('p',{className:'orghint'},'Drag the lines to reorder. Tap a name to edit it.'),list];
+    h('p',{className:'orghint'},'Drag to reorder. Tap a name to edit or archive it.'),list,archived().length?h('div',{className:'card menu flat',style:'margin-top:1rem'},(()=>{const b=btn('',archivedSheet,'mi');b.innerHTML=svgOf('Box');b.append(h('span',{},'Archived ('+archived().length+')'));return b})()):''];
 }
 function cover(){
   let need=sum(Object.values(meta.assigned).flatMap(Object.values))-sum(all().filter(income).map(t=>t.amt));
-  Object.keys(meta.assigned).sort().reverse().forEach(m=>[...meta.cats].reverse().forEach(c=>{
+  Object.keys(meta.assigned).sort().reverse().forEach(m=>[...meta.cats,...cardCats()].reverse().forEach(c=>{
     const take=Math.min(need,assigned(c.id,m));
     if(take>0){c.used=true;meta.assigned[m][c.id]-=take;need-=take;logIt(m,c.id,-take,'Income removed')}
   }));
@@ -1018,10 +1056,10 @@ function takeBackPlan(){
     log.forEach(e=>{
       const k=e.m+e.id;if(e.v<0){less[k]=(less[k]||0)-e.v;return}
       const off=Math.min(e.v,less[k]||0);less[k]=(less[k]||0)-off;
-      if(pass(e)&&meta.cats.some(c=>c.id===e.id))take(e.m,e.id,e.v-off);
+      if(pass(e)&&catOf(e.id))take(e.m,e.id,e.v-off);
     });
   }
-  Object.keys(meta.assigned).sort().reverse().forEach(m=>[...meta.cats].reverse().forEach(c=>take(m,c.id,Infinity)));
+  Object.keys(meta.assigned).sort().reverse().forEach(m=>[...meta.cats,...cardCats()].reverse().forEach(c=>take(m,c.id,Infinity)));
   meta.assigned=real;return plan;
 }
 function takeBack(plan){
@@ -1302,11 +1340,11 @@ function budget(){
         h('td',{},h('span',{className:'pill '+tone},show(av)))),()=>{if(open){closePad(true);render()}else openPad(c,!editPreset&&preset.has(c.id))}));
     });
   });
-  const cards=month===thisMonth()?[...cardState()].filter(([,s])=>s.owe>0):[];
+  const cards=month===thisMonth()?[...cardState()].filter(([,s])=>s.owe>0||s.extra):[];
   if(cards.length){
     const closed=shut.has('cards:'),box=h('tbody',{className:'cardsup'});rows.unshift(box);
     box.append(tap(h('tr',{className:'group',ariaExpanded:String(!closed)},h('td',{},h('div',{className:'gname'},h('i',{className:closed?'chev shut':'chev'}),h('span',{},'Set aside for cards')))),()=>{closePad(true);closed?shut.delete('cards:'):shut.add('cards:');render()}));
-    if(!closed)cards.forEach(([id,s])=>box.append(tap(h('tr',{className:'cat cardrow'},h('td',{},meta.accounts.find(a=>a.id===id).name,h('small',{},show(s.owe)+' owed'+(s.short?', '+show(s.short)+' short':''))),h('td',{},h('span',{className:'pill '+(s.short?'under':'ok')},show(s.set)))),()=>{closePad(true);acctOpen=id;tab='Accounts';render();$('view').scrollTop=0})));
+    if(!closed)cards.forEach(([id,s])=>box.append(tap(h('tr',{className:'cat cardrow'},h('td',{},meta.accounts.find(a=>a.id===id).name,h('small',{},(s.owe?show(s.owe)+' owed':'Nothing owed')+(s.short?', '+show(s.short)+' short':s.over>0&&s.owe?', '+show(s.over)+' extra':''))),h('td',{},h('span',{className:'pill '+(s.short?'under':'ok')},show(s.set)))),()=>{closePad(true);acctOpen=id;tab='Accounts';render();$('view').scrollTop=0})));
   }
   const eye=glyph(hidden?'Hidden':'Eye',()=>{hidden=!hidden;try{localStorage.setItem('cc-hide',hidden?'1':'0')}catch(e){}render()});
   eye.ariaLabel=hidden?'Show amounts':'Hide amounts';
@@ -1315,7 +1353,7 @@ function budget(){
   const menu=glyph('Menu',()=>{closePad(true);menuOpen=!menuOpen;render()},menuOpen?'on':'');
   menu.ariaLabel='Menu';menu.ariaExpanded=String(menuOpen);
   const item=(k,label,fn,note)=>{const b=btn('',()=>{menuOpen=false;fn();},'mi');b.innerHTML=svgOf(k);b.append(h('span',{},label,note?h('small',{},note):''));return b};
-  const fillTargets=()=>record('Filled targets',()=>{let left=ready();meta.cats.filter(c=>!taxCat(c)).forEach(c=>{const add=Math.min(left,targetOf(c,month)-assigned(c.id,month));if(add>0){assign(c.id,assigned(c.id,month)+add);left-=add}})});
+  const fillTargets=()=>record('Filled targets',()=>{let left=ready();meta.cats.filter(c=>!taxCat(c)).forEach(c=>{const add=c.arch?0:Math.min(left,targetOf(c,month)-assigned(c.id,month));if(add>0){assign(c.id,assigned(c.id,month)+add);left-=add}})});
   const editPay=btn('',()=>{editPreset=!editPreset;render()},'mi');
   editPay.innerHTML=svgOf('Pencil');editPay.append(h('span',{},'Edit paycheck amounts',h('small',{},'Lets you type over what your paycheck filled in')),h('i',{className:'sw'}));
   editPay.setAttribute('role','switch');editPay.ariaChecked=String(editPreset);
@@ -1329,6 +1367,7 @@ function budget(){
     item('Add','Add category',()=>{render();orgEdit(groupNames().length?{into:groupNames()[0]}:{})}),
     item('Folder','Add group',()=>{render();orgEdit({})}),
     item('Grab','Organize categories',()=>{organizing=true;render();$('view').scrollTop=0}),
+    archived().length?item('Box','Archived',()=>{render();archivedSheet()},archived().length+(archived().length===1?' category':' categories')):'',
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
     item('History','Assignment history',()=>{histCat='';render()}),
     item('Save','Backup',()=>{backing=true;render()}),
@@ -1343,7 +1382,7 @@ function budget(){
     h('div',{className:hidden?'hide':''},banner,reminder(),tools,
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
-      const names=[...new Set(plan.map(p=>meta.cats.find(c=>c.id===p.id).name))];
+      const names=[...new Set(plan.map(p=>catOf(p.id).name))];
       return h('div',{className:'row'},btn('Take '+show(sum(plan.map(p=>p.v)))+' back from '+(names.length<3?names.join(' and '):names.length+' categories'),()=>{closePad(true);takeBack(takeBackPlan())}));
     })():'',
     h('table',{className:showAs?'plan':'plan noas'},...rows)),
@@ -1363,6 +1402,7 @@ const PADICONS={
   Grab:'<path d="M5 8h14M5 12h14M5 16h14"/>',
   Add:'<path d="M12 5v14M5 12h14"/>',
   Moon:'<path d="M20 14.5A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
+  Box:'<path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/>',
   Folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>',
   Target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',
   Save:'<path d="M12 3v11M7.5 10l4.5 4.5 4.5-4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
@@ -1423,7 +1463,7 @@ function padView(){
     h('div',{className:'acts'},
       act('History','History',()=>{closePad(true);histCat=c.id;top()}),
       act('Move','Move money',()=>{closePad(true);render();startMove(c.id)}),
-      act('Delete',arm===c.id?'Tap to delete':'Delete category',()=>{
+      stuck&&!held?act('Box','Archive',()=>{closePad(true);render();archiveSheet([c],c.name)}):act('Delete',arm===c.id?'Tap to delete':'Delete category',()=>{
         if(stuck){k.msg=held?'Part of every paycheck, so it can’t be deleted.':'Can’t be deleted because it has had money in it.';return render()}
         if(arm!==c.id){arm=c.id;return render()}
         closePad(false);deleteCat(c);render();
@@ -1450,7 +1490,7 @@ function deleteCat(c){
   meta.cats=meta.cats.filter(x=>x!==c);Object.values(meta.assigned).forEach(a=>delete a[c.id]);save('meta');
   brief('Deleted '+c.name+'. Tap Undo to bring it back.');
 }
-const taxCat=c=>meta.w2&&/^tax(es)?$/i.test(c.group.trim()),gone=c=>taxCat(c)&&!available(c.id,month);
+const taxCat=c=>meta.w2&&/^tax(es)?$/i.test(c.group.trim()),gone=c=>(taxCat(c)||c.arch)&&!available(c.id,month); // an archived category still shows in months when it had money
 function put(t){const m=t.date.slice(0,7);(tx[m]=tx[m]||[]).push(t);return m}
 function drop(t){const m=t.date.slice(0,7);tx[m]=tx[m].filter(x=>x.id!==t.id);return m}
 let draft=null;
@@ -1458,7 +1498,7 @@ let draft=null;
 function payees(dir){
   const seen=new Map();
   all().filter(t=>t.payee&&!t.xfer&&!t.mkt&&!t.split&&!t.id.startsWith('start-')&&(t.amt<0)===(dir===-1)).sort((a,b)=>b.date.localeCompare(a.date)).forEach(t=>{
-    const k=t.payee.toLowerCase(),x=seen.get(k);if(x)x.n++;else seen.set(k,{name:t.payee,n:1,cat:t.cat?(meta.cats.some(c=>c.id===t.cat)?t.cat:null):dir===-1?(isTrack(t.acct)?null:'_rta'):''});
+    const k=t.payee.toLowerCase(),x=seen.get(k);if(x)x.n++;else seen.set(k,{name:t.payee,n:1,cat:t.cat?(meta.cats.some(c=>c.id===t.cat&&!c.arch)?t.cat:null):dir===-1?(isTrack(t.acct)?null:'_rta'):''});
   });
   return [...seen.values()];
 }
@@ -1654,7 +1694,7 @@ function restoreTxs(e){
   const have=new Set(all().map(t=>t.id)),okay=t=>meta.accounts.some(a=>a.id===t.acct),bad=new Set(e.txs.filter(t=>t.xfer&&!okay(t)).map(t=>t.xfer));
   const back=e.txs.filter(t=>!have.has(t.id)&&okay(t)&&!bad.has(t.xfer));
   new Set(back.map(t=>put({...t,cat:!t.cat||meta.cats.some(c=>c.id===t.cat)?t.cat:''}))).forEach(m=>save('t-'+m));
-  Object.entries(e.ad).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{if(meta.cats.some(c=>c.id===id)){(meta.assigned[m]=meta.assigned[m]||{})[id]=(meta.assigned[m][id]||0)-v;logIt(m,id,-v,'Undo')}}));
+  Object.entries(e.ad).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{if(catOf(id)){(meta.assigned[m]=meta.assigned[m]||{})[id]=(meta.assigned[m][id]||0)-v;logIt(m,id,-v,'Undo')}}));
   brief(back.length===e.txs.length?'Brought back '+countTx(e.n)+'.':'Some couldn’t come back because their account was deleted.');
 }
 function deletePicked(){
@@ -1757,11 +1797,11 @@ function deleteAccount(a){
 // a card or loan can be deleted along with everything in it, as long as an everyday account is left
 const canDrop=a=>owes(a.type)&&meta.accounts.some(x=>x!==a&&!outside(x));
 function dropAccount(a){
-  const mine=all().filter(t=>t.acct===a.id),list=[...new Map(mine.flatMap(legs).map(t=>[t.id,t])).values()],at=meta.accounts.indexOf(a),off=(meta.repOff||[]).includes(a.id),e=removeTxs(list);
+  const mine=all().filter(t=>t.acct===a.id),list=[...new Map(mine.flatMap(legs).map(t=>[t.id,t])).values()],at=meta.accounts.indexOf(a),off=(meta.repOff||[]).includes(a.id),e=removeTxs(list),back=dropExtra(a);
   e.n=mine.length;meta.accounts=meta.accounts.filter(x=>x!==a);if(off){meta.repOff=meta.repOff.filter(id=>id!==a.id);if(!meta.repOff.length)delete meta.repOff}
   if(acctView===a.id){acctView='';acctChosen=false}
   acctOpen=delAcct=iconPick=null;save('meta');render();
-  brief('Deleted '+a.name+'.',()=>{meta.accounts.splice(at,0,a);if(off)meta.repOff=[...(meta.repOff||[]),a.id];if(list.length)restoreTxs(e);save('meta');render();brief('Brought back '+a.name+'.')});
+  brief('Deleted '+a.name+'.',()=>{meta.accounts.splice(at,0,a);back();if(off)meta.repOff=[...(meta.repOff||[]),a.id];if(list.length)restoreTxs(e);save('meta');render();brief('Brought back '+a.name+'.')});
 }
 function dropSheet(a){
   const mine=all().filter(t=>t.acct===a.id),other=mine.filter(t=>t.xfer).length,rest=mine.filter(t=>!t.id.startsWith('start-')).length;
@@ -1866,9 +1906,9 @@ function cardView(a){
   const what=t=>t.xfer?(t.amt>0?'From ':'To ')+(meta.accounts.find(x=>x.id===legs(t).find(y=>y.id!==t.id)?.acct)?.name||'another account'):t.id==='start-'+a.id?'Owed when you added it':meta.cats.find(c=>c.id===t.cat)?.name||'Ready to assign';
   return [h('div',{className:'head'},h('h1',{},a.name),h('div',{className:'acctbtns'},btn('Done',()=>{acctOpen=null;render()},'on'),eye)),
     h('section',{className:'card trk'},h('div',{className:'now'},acctIcon(iconOf(a)),h('div',{},h('b',{},show(s.owe||Math.max(0,total))),h('small',{},s.owe?'You owe':total>0?'The card owes you':'Nothing owed'))),
-      s.owe?h('div',{className:'aside'},h('span',{},'Set aside'),h('b',{},show(s.set))):'',s.owe?h('div',{className:'prog'},h('i',{style:'width:'+Math.round(s.set/s.owe*100)+'%'})):'',
-      s.owe?h('p',{className:'cap'},!s.short?'You can pay it all.':'You’re '+show(s.short)+' short.'+(names.length?' '+names.join(' and ')+' went over.':'')+(s.free?' You’ve assigned more money than you have.':'')):'',
-      s.owe?btn('Pay card',()=>paySheet(a),'upd'):'',names.length?btn('Move money to cover it',()=>{month=thisMonth();tab='Budget';acctOpen=null;render();startMove(s.why[0])},'upd two'):'',btn('Add a purchase',()=>openSheet(null,{acct:a.id}),'upd two')),
+      s.owe||s.extra?h('div',{className:'aside'},h('span',{},'Set aside'),h('b',{},show(s.set))):'',s.owe?h('div',{className:'prog'},h('i',{style:'width:'+Math.max(0,Math.min(100,Math.round(s.set/s.owe*100)))+'%'})):'',
+      s.owe?h('p',{className:'cap'},!s.short?'You can pay it all.'+(s.over>0?' There’s '+show(s.over)+' extra.':''):'You’re '+show(s.short)+' short.'+(names.length?' '+names.join(' and ')+' went over.':'')+(s.free?' You’ve assigned more money than you have.':'')):'',
+      s.owe?btn('Pay card',()=>paySheet(a),'upd'):'',btn(s.short?'Cover the '+show(s.short):'Set aside more',()=>{month=thisMonth();tab='Budget';acctOpen=null;render();startMove('card:'+a.id,s.short)},'upd two'),btn('Add a purchase',()=>openSheet(null,{acct:a.id}),'upd two')),
     mine.length?h('section',{className:'card trk'},h('h3',{},'Latest'),...mine.slice(0,5).map(t=>{const b=btn('',()=>openSheet(t),'lt');b.append(h('span',{},t.xfer?(t.amt>0?'Payment':'Transfer'):t.payee||'(no payee)',h('small',{},what(t)+' · '+dayName(t.date))),h('b',{className:t.amt>0?'pos':''},show(t.amt)));return b})):'',
     h('div',{className:'card menu flat'},item('Swap','See all transactions',()=>{acctView=a.id;acctOpen=null;tab='Transactions';render();$('view').scrollTop=0}),canDrop(a)?item('Delete','Delete card',()=>dropSheet(a),'binned'):''),
     h('p',{className:'orghint',style:'margin-top:.8rem'},'When you buy something, pick the category for what you bought. That money moves out of the category and is set aside here to pay the card.')];
@@ -1961,7 +2001,7 @@ function accounts(){
     out.push(h('div',{className:editAccts?'card':'card accs'},...list.map(a=>{
       if(editAccts){
         const start=all().find(t=>t.id==='start-'+a.id),t=select(TYPES.map(x=>[x,x]),kind(a),a.name+' type');
-        t.onchange=()=>{a.type=t.value;save('meta');render()};
+        t.onchange=()=>{if(a.type==='Credit'&&t.value!=='Credit')dropExtra(a);a.type=t.value;save('meta');render()};
         const nm=h('input',{value:a.name,ariaLabel:a.name+' name',onchange:e=>{const v=e.target.value.trim();if(v){a.name=v;save('meta')}render()}});
         nm.className='nm2';const ib=btn('',()=>{iconPick=iconPick===a.id?null:a.id;render()},'ibtn');ib.append(acctIcon(iconOf(a)));ib.ariaLabel='Change '+a.name+' icon';ib.ariaExpanded=String(iconPick===a.id);
         const grid=iconPick!==a.id?'':h('div',{className:'igrid'},...Object.keys(AICONS).map(k=>{const b=btn('',()=>{a.icon=k;iconPick=null;save('meta');render()},k===iconOf(a)?'on':'');b.append(acctIcon(k));b.ariaLabel=AICONS[k][0];return b}));
@@ -1983,7 +2023,9 @@ const canSet=r=>['tithe','save','family'].includes(r[0]),isSet=r=>canSet(r)&&met
 const TAXES=['tax','patax','eit'],skipped=r=>meta.w2&&TAXES.includes(r[0]);
 // a paycheck line set to 0 is off: not shown, not split, and its category can be typed in
 const active=r=>!skipped(r)&&(isSet(r)?setAmt(r)>0:rateOf(r)>0);
-function destination(r){
+// money from a paycheck never lands in a hidden category
+function destination(r){const id=destination_(r),c=meta.cats.find(x=>x.id===id);if(c?.arch)delete c.arch;return id}
+function destination_(r){
   const [id,,,group]=r,name=r[4];
   const picked=meta.custom?.[id]?.to;
   if(picked&&meta.cats.some(x=>x.id===picked))return picked;
@@ -2005,7 +2047,7 @@ function paycheck(){
   const calc=()=>{const p=cents(amt.value),vals=RATES.slice(0,4).map(r=>skipped(r)?0:isSet(r)?(p>0?setAmt(r):0):Math.round(p*rateOf(r)/100));const left=p-sum(vals);vals.push(...RATES.slice(4).map(r=>isSet(r)?(p>0?setAmt(r):0):Math.round(left*rateOf(r)/100)));return {p,vals,rest:p-sum(vals)}};
   const found=r=>meta.cats.find(c=>c.id===meta.custom?.[r[0]]?.to)||meta.cats.find(c=>c.group.toLowerCase()===r[3].toLowerCase()&&c.name.toLowerCase()===r[4].toLowerCase());
   const change=(id,key,v)=>{meta.custom=meta.custom||{};(meta.custom[id]=meta.custom[id]||{})[key]=v;save('meta')};
-  const picker=r=>catButton({label:r[2]+' category',value:found(r)?.id??null,cats:meta.cats,empty:r[4],onPick:id=>{change(r[0],'to',id);show()}});
+  const picker=r=>catButton({label:r[2]+' category',value:found(r)?.id??null,cats:meta.cats.filter(c=>!c.arch||c===found(r)),empty:r[4],onPick:id=>{change(r[0],'to',id);show()}});
   const rateBox=r=>h('input',{type:'number',min:0,max:100,step:'0.01',value:rateOf(r),ariaLabel:r[2]+' rate',onchange:e=>{const v=Math.min(100,Math.max(0,+e.target.value||0));if(!v&&START[r[0]])brief(r[2]+' is part of every paycheck, so it can’t be 0.');else change(r[0],'rate',v);show()}});
   const setBox=(r,i)=>{
     const on=meta.custom?.[r[0]]?.mode==='set',pick=(label,mode,name)=>{const b=btn(label,()=>{if(mode==='set'&&meta.custom?.[r[0]]?.amt==null)change(r[0],'amt',Math.max(0,calc().vals[i]));change(r[0],'mode',mode);show()},on===(mode==='set')?'on':'');b.ariaLabel=r[2]+': '+name;b.ariaPressed=String(on===(mode==='set'));return b};
@@ -2143,7 +2185,7 @@ function goalSheet(c){
 }
 function setTarget(c,amt,every){delete c.goal;c.per=amt;c.every=every;c.target=Math.round(amt*PER[every]);save('meta');render()}
 function targets(){
-  const cats=meta.cats.filter(c=>!taxCat(c));
+  const cats=meta.cats.filter(c=>!taxCat(c)&&!c.arch);
   const show=v=>hidden?'••••••':money(v),short=c=>Math.max(0,targetOf(c,month)-assigned(c.id,month));
   const eye=glyph(hidden?'Hidden':'Eye',()=>{hidden=!hidden;try{localStorage.setItem('cc-hide',hidden?'1':'0')}catch(e){}render()});
   eye.ariaLabel=hidden?'Show amounts':'Hide amounts';
