@@ -765,15 +765,33 @@ const ready=(at=month)=>{
 };
 const thisMonth=()=>iso(new Date()).slice(0,7);
 // A purchase takes money out of its category, and that money waits here to pay the card.
-// It falls short by whatever categories went over, since that money has already been spent, or if too much was assigned.
+// It falls short only when something bought with the card put its category below zero: going newest first, whatever
+// went over is what isn't covered. Overspending from a bank account shows on its category and never on a card.
 function cardState(){
-  const m=thisMonth(),st=new Map(meta.accounts.filter(a=>a.type==='Credit').map(a=>[a.id,{owe:Math.max(0,-acctSum(a.id,m+'-31')),short:0,why:[],free:false}]));
+  const m=thisMonth(),st=new Map(meta.accounts.filter(a=>a.type==='Credit').map(a=>[a.id,{owe:Math.max(0,-acctSum(a.id,m+'-31')),short:0,why:[],fix:[],free:0}]));
   if(!st.size)return st;
-  const went=meta.cats.map(c=>[c.id,Math.max(0,-available(c.id,m))]).filter(x=>x[1]);let pool=sum(went.map(x=>x[1]));
-  st.forEach(s=>{const take=Math.min(pool,s.owe);if(take>0){s.short=take;pool-=take;s.why=went.map(x=>x[0])}});
-  let gap=Math.max(0,-ready(m));
-  st.forEach(s=>{const take=Math.min(gap,s.owe-s.short);if(take>0){s.short+=take;gap-=take;s.free=true}s.set=s.owe-s.short});
-  st.forEach((s,id)=>{s.extra=available('card:'+id,m);s.set+=s.extra;const used=Math.min(s.short,Math.max(0,s.extra));s.short-=used;s.over=s.extra-used;if(!s.short){s.why=[];s.free=false}});
+  const spent=all().filter(t=>t.amt<0&&t.date.slice(0,7)<=m).reverse().sort((a,b)=>b.date.localeCompare(a.date)),owed_=new Map(),left=new Map([...st].map(([id,s])=>[id,s.owe]));
+  spent.forEach(t=>{const l=left.get(t.acct);if(l>0){const v=Math.min(l,-t.amt);owed_.set(t.id,v);left.set(t.acct,l-v)}}); // the part of each purchase that isn't paid off yet
+  const look=(id,over,list)=>{
+    if(over<=0)return;
+    let rest=over,newer=0;const part=new Map(),before=new Map();
+    for(const t of list){
+      if(!rest)break;
+      const mine=owed_.get(t.id)||0,take=Math.min(rest,mine);
+      if(take){if(!part.has(t.acct))before.set(t.acct,newer);part.set(t.acct,(part.get(t.acct)||0)+take);rest-=take}
+      rest-=Math.min(rest,-t.amt-mine);newer-=t.amt;
+    }
+    part.forEach((v,acct)=>{const s=st.get(acct),need=over-before.get(acct);s.short+=v;if(id){s.why.push(id);s.fix.push([id,need])}else s.free=need});
+  };
+  meta.cats.forEach(c=>look(c.id,-available(c.id,m),spent.filter(t=>t.cat===c.id)));
+  look('',-ready(m),spent.filter(t=>income(t)&&(!t.xfer||legs(t).some(x=>isTrack(x.acct)))));
+  st.forEach((s,id)=>{
+    s.extra=available('card:'+id,m);s.set=s.owe-s.short+s.extra;
+    let spare=Math.max(0,s.extra);const used=Math.min(s.short,spare);s.short-=used;s.over=s.extra-used;
+    if(!s.short){s.why=[];s.fix=[];s.free=0}
+    const less=v=>{const x=Math.min(v,spare);spare-=x;return v-x};
+    s.fix=s.fix.map(([c,v])=>[c,less(v)]).filter(x=>x[1]);s.free=less(s.free);s.cover=sum(s.fix.map(x=>x[1]))+s.free; // what to move so nothing is short
+  });
   return st;
 }
 const cardCats=()=>meta.accounts.filter(a=>a.type==='Credit').map(a=>({id:'card:'+a.id,name:a.name,group:'Set aside for cards',card:a.id}));
@@ -923,8 +941,8 @@ function doMove(){
   const card=catOf(b)?.card,s=card&&month===thisMonth()?cardState().get(card):null;let left=v;const fixed=[];
   record('Moved',()=>{
     if(a)assign(a,assigned(a,month)-v);
-    if(s?.short)s.why.forEach(id=>{const need=Math.min(left,s.short,Math.max(0,-available(id,month)));if(need>0){assign(id,assigned(id,month)+need);s.short-=need;left-=need;fixed.push(catOf(id).name)}});
-    if(s?.free){const need=Math.min(left,Math.max(0,-ready()));left-=need;if(need)fixed.push('what was over-assigned')}
+    if(s?.short)s.fix.forEach(([id,v])=>{const need=Math.min(left,v);if(need>0){assign(id,assigned(id,month)+need);left-=need;fixed.push(catOf(id).name)}});
+    if(s?.free){const need=Math.min(left,s.free,Math.max(0,-ready()));left-=need;if(need)fixed.push('what was over-assigned')}
     if(b&&left)assign(b,assigned(b,month)+left);
   });endMove();
   if(card)brief((hidden?'Money':money(v))+' set aside for '+catOf(b).name+'.'+(fixed.length?' It covered '+fixed.join(' and ')+'.':''));
@@ -1442,7 +1460,7 @@ const HELP=[
     'When you buy something, add it with the card as the account and pick the category for what you bought.',
     'That money leaves the category and is set aside for the card. You’ll see it under **Set aside for cards** on the Budget tab.',
     'To pay the card, tap it, then tap **Pay card**. The amount you owe is already filled in.'],
-    ['Paying the card doesn’t need a category, because the money was already taken out when you bought something.','If it says you’re short, a category went over or you assigned more than you have. Open the card and tap **Cover** to fix it.'],'Go to Accounts',helpGo('Accounts')],
+    ['Paying the card doesn’t need a category, because the money was already taken out when you bought something.','If it says you’re short, something you bought with the card put a category below zero. Open the card and tap **Cover it** to fix it. Overspending from your bank account doesn’t change the card.'],'Go to Accounts',helpGo('Accounts')],
   ['loans','cash','Pay down a loan','See what’s left and when you’ll be done',[
     'Go to **Accounts > + Add** and pick **Loan**. Enter what you owe, your monthly payment and the interest rate if you know it.',
     'Each time you pay, open the loan and tap **I made my payment**.',
@@ -2098,7 +2116,7 @@ function cardView(a){
     h('section',{className:'card trk'},h('div',{className:'now'},acctIcon(iconOf(a)),h('div',{},h('b',{},show(s.owe||Math.max(0,total))),h('small',{},s.owe?'You owe':total>0?'The card owes you':'Nothing owed'))),
       s.owe||s.extra?h('div',{className:'aside'},h('span',{},'Set aside'),h('b',{},show(s.set))):'',s.owe?h('div',{className:'prog'},h('i',{style:'width:'+Math.max(0,Math.min(100,Math.round(s.set/s.owe*100)))+'%'})):'',
       s.owe?h('p',{className:'cap'},!s.short?'You can pay it all.'+(s.over>0?' There’s '+show(s.over)+' extra.':''):'You’re '+show(s.short)+' short.'+(names.length?' '+names.join(' and ')+' went over.':'')+(s.free?' You’ve assigned more money than you have.':'')):'',
-      s.owe?btn('Pay card',()=>paySheet(a),'upd'):'',btn(s.short?'Cover the '+show(s.short):'Set aside more',()=>{month=thisMonth();tab='Budget';acctOpen=null;render();startMove('card:'+a.id,s.short)},'upd two'),btn('Add a purchase',()=>openSheet(null,{acct:a.id}),'upd two')),
+      s.owe?btn('Pay card',()=>paySheet(a),'upd'):'',btn(s.short?'Cover it':'Set aside more',()=>{month=thisMonth();tab='Budget';acctOpen=null;render();startMove('card:'+a.id,s.cover)},'upd two'),btn('Add a purchase',()=>openSheet(null,{acct:a.id}),'upd two')),
     mine.length?h('section',{className:'card trk'},h('h3',{},'Latest'),...mine.slice(0,5).map(t=>{const b=btn('',()=>openSheet(t),'lt');b.append(h('span',{},t.xfer?(t.amt>0?'Payment':'Transfer'):t.payee||'(no payee)',h('small',{},what(t)+' · '+dayName(t.date))),h('b',{className:t.amt>0?'pos':''},show(t.amt)));return b})):'',
     h('div',{className:'card menu flat'},item('Swap','See all transactions',()=>{acctView=a.id;acctOpen=null;tab='Transactions';render();$('view').scrollTop=0}),canDrop(a)?item('Delete','Delete card',()=>dropSheet(a),'binned'):''),
     h('p',{className:'orghint',style:'margin-top:.8rem'},'When you buy something, pick the category for what you bought. That money moves out of the category and is set aside here to pay the card.')];
