@@ -25,6 +25,8 @@ let theme='';try{const v=localStorage.getItem('cc-theme');if(v==='light'||v==='d
 <meta name="claude:search" content="Common Cents is an envelope-style budget. Assign money by month to grouped categories, set targets, track accounts and view spending charts. Also called zero-based budgeting.">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
+/* no zoom on a double tap; pinching still works. Kept first and weak so the drag handles keep their own setting */
+*,::before,::after{touch-action:manipulation}
 :root{--bg:#f2f5fa;--card:#fff;--ink:#14294a;--mute:#52698c;--line:#cad6e8;--fill:#b4cdf0;--bad:#c02f1d;box-sizing:border-box;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1a2c;--card:#19273f;--ink:#e8effa;--mute:#a3b6d4;--line:#31466a;--fill:#2f5a94;--bad:#ff8a78;color-scheme:dark}}
 :root[data-theme=dark]{--bg:#0f1a2c;--card:#19273f;--ink:#e8effa;--mute:#a3b6d4;--line:#31466a;--fill:#2f5a94;--bad:#ff8a78;color-scheme:dark}
@@ -1123,6 +1125,7 @@ async function dailyCopy(){
     await copies('readwrite',s=>{s.put(copy);daily.slice(6).forEach(c=>s.delete(c.id))});
   }catch(e){}
 }
+document.addEventListener('dblclick',e=>{if(!e.target.closest?.('input,textarea'))e.preventDefault()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
 // swaps in another budget, keeping the current one as a copy first
 async function replaceWith(v){
@@ -1364,9 +1367,7 @@ function budget(){
   look.append(h('span',{},'Look'),h('div',{className:'seg',role:'group',ariaLabel:'Look'},...[['','Auto'],['light','Light'],['dark','Dark']].map(([v,name])=>{
     const b=btn(name,()=>{theme=v;setTheme(v);try{v?localStorage.setItem('cc-theme',v):localStorage.removeItem('cc-theme')}catch(e){}render()},theme===v?'on':'');b.ariaPressed=String(theme===v);return b})));
   const panel=!menuOpen?'':h('div',{className:'card menu pop'},
-    item('Add','Add category',()=>{render();orgEdit(groupNames().length?{into:groupNames()[0]}:{})}),
-    item('Folder','Add group',()=>{render();orgEdit({})}),
-    item('Grab','Organize categories',()=>{organizing=true;render();$('view').scrollTop=0}),
+    item('Grab','Organize categories',()=>{organizing=true;render();$('view').scrollTop=0},'Add, move, rename or archive'),
     archived().length?item('Box','Archived',()=>{render();archivedSheet()},archived().length+(archived().length===1?' category':' categories')):'',
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
     item('History','Assignment history',()=>{histCat='';render()}),
