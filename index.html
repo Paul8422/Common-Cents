@@ -56,7 +56,7 @@ td input{width:5.5rem;text-align:right}
 :focus-visible{outline:3px solid var(--ink)}
 .top{display:grid;grid-template-columns:44px 44px 1fr 44px 44px;gap:.3rem;align-items:center;text-align:center}
 .month{position:relative;font-weight:800;font-size:1.2rem}
-.month input{position:absolute;inset:0;width:100%;opacity:0}
+
 .plan{table-layout:fixed}
 .plan th:first-child{width:46%}
 .plan td,.plan th{padding:.7rem .3rem;overflow-wrap:anywhere}
@@ -496,7 +496,7 @@ button:disabled{opacity:.4;cursor:default}
 .more{flex:none;width:8px;height:8px;margin:0 .2rem 0 .1rem;border:solid var(--mute);border-width:2px 2px 0 0;transform:rotate(45deg)}
 #view .mbar.row>button{display:flex;align-items:center;justify-content:center}
 .mbar .nav::before{width:11px;height:11px;border-width:0 0 2.8px 2.8px}
-.mscrim{position:fixed;inset:0;z-index:8}.menu.pop{position:relative;z-index:9}
+.mscrim{position:fixed;inset:0;z-index:8;background:#0b162c59}.menuat{position:sticky;top:calc(44px + 1.5rem);height:0;z-index:9}.menu.pop{position:absolute;top:0;left:0;right:0;max-height:calc(100vh - 6.5rem - var(--sbh,0px));max-height:calc(100dvh - 6.5rem - var(--sbh,0px) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior:contain}
 .pickacct{display:flex;align-items:center;gap:.7rem;width:100%;min-height:56px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:.3rem 0;text-align:left;font-weight:500;color:var(--ink)}.pickacct:last-child{border:0}
 .pickacct span.nm{flex:1;min-width:0;overflow-wrap:anywhere}.pickacct .ck{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:.85rem;color:#fff;font-weight:800}
 .pickacct[aria-checked=true] .ck{background:var(--accent);border-color:var(--accent)}
@@ -533,7 +533,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;background:var(--wall)
 .tools button{background:var(--glass);border:1px solid var(--edge);color:var(--ink);font-weight:700}
 /* cards */
 .card,.fields label,.su .op{background:var(--pane);border:var(--paneb);box-shadow:var(--panes);border-radius:24px}
-.card.menu.pop{background:var(--card)}
+.card.menu.pop{background:var(--card);box-shadow:0 14px 40px #0006}
 .pick .card{box-shadow:none}
 .acct,.up .ur,.trk .line,.line.total,.menu .mi,.pickacct,.pick .opt,.brow,.su .rw,.hrow,#view .acctedit.row,.sug{border-color:var(--rowline)}
 input,select,button,.file{border-color:var(--rowline)}
@@ -621,7 +621,8 @@ input,select,button,.file{border-color:var(--rowline)}
 @media(prefers-reduced-transparency:reduce){:root{--pane:var(--card);--glass:var(--card)}}
 .plan .cat td:nth-child(n+2),.plan .group td:nth-child(3){padding-left:0;padding-right:0}
 #sheet .body>p>.neg{border:0;border-radius:99px;background:var(--glass);min-height:46px;padding:.4rem 1.3rem}
-@media(min-width:601px){.top{position:relative}.top::before{display:none}}
+@media(min-width:601px){.top::before{inset:0;border-radius:0 0 28px 28px;background:color-mix(in srgb,var(--bg) 82%,transparent);box-shadow:var(--soft);-webkit-mask:none;mask:none;opacity:0;transition:opacity .15s}.stuck .top::before{opacity:1}
+main:has(#sbar:not([hidden])) .top{top:calc(var(--sbar,64px) + .5rem)}main:has(#sbar:not([hidden])) .menuat{top:calc(var(--sbar,64px) + 44px + 2rem)}}
 @media(prefers-color-scheme:dark){
 :root:not([data-theme=light]) .banner.ok,:root:not([data-theme=light]) .hero{background:none;align-items:center;text-align:center;padding:.3rem 0 .7rem;margin:0 0 .5rem}
 :root:not([data-theme=light]) .banner.ok b,:root:not([data-theme=light]) .hero b{font-size:min(3.4rem,12vw);background:linear-gradient(120deg,#86b9ff,#5b7bff);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -697,6 +698,9 @@ ol.hcard{list-style:none;counter-reset:n}ol.hcard li{counter-increment:n;display
 ::placeholder{color:var(--mute);opacity:.9}
 /* iPhone centers dates by default; line them up with everything else */
 input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{text-align:left;margin-left:0}
+.top .month{width:auto;height:44px;padding:0 .4rem;gap:.1rem;border:0;border-radius:99px;background:none;box-shadow:none;color:var(--ink);font-size:min(1.2rem,5vw);font-weight:800;justify-self:center;max-width:100%}.top .month:active{background:var(--glass)}
+.yr{display:flex;align-items:center;justify-content:space-between;margin:.2rem 0 .7rem}.yr b{font-size:1.35rem;font-weight:800}.yr button{width:48px;height:48px;display:grid;place-items:center;padding:0;border:1px solid var(--edge);border-radius:50%;background:var(--card)}
+.mos{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-bottom:.9rem}.mos button{min-height:54px;border:2px solid transparent;border-radius:18px;background:var(--card);color:var(--ink);font-size:1.05rem;font-weight:700}.mos .now{border-color:var(--key)}.mos .on{background:var(--btn);color:var(--bt)}
 </style>
 </head>
 <body>
@@ -716,7 +720,7 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 const $=id=>document.getElementById(id),money=c=>(c<0?'-$':'$')+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),cents=v=>Math.round(parseFloat(String(v).replace(/[$,\s]/g,'').replace(/^\((.*)\)$/,'-$1'))*100)||0;
 const now=new Date(),iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 let meta={accounts:[{id:'a1',name:'Checking'},{id:'a2',name:'Savings'}],cats:[['tax','Taxes','Federal tax'],['patax','Taxes','PA state tax'],['eit','Taxes','Local tax'],['save','Everyday Savings','Savings'],['tithe','Giving','Tithe'],['gifts','Giving','Gifts'],['family','Bills','Family Contribution'],['c1','Bills','Insurance'],['c0','Bills','Gas'],['subs','Bills','Subscriptions'],['c3','Everyday Spending','Spending'],['c2','Everyday Spending','Food']].map(([id,group,name])=>({id,group,name,target:0})),assigned:{}};
-let tx={},tab='Budget',month=iso(now).slice(0,7),editing=null,find='',acctView='',organizing=false,menuOpen=false,adjust=false,editPreset=false,col=null,queue=Promise.resolve(),arm=null;
+let tx={},tab='Budget',month=iso(now).slice(0,7),editing=null,find='',acctView='',organizing=false,menuOpen=false,menuTop=0,adjust=false,editPreset=false,col=null,queue=Promise.resolve(),arm=null;
 const say=t=>$('note').textContent=t,all=()=>Object.values(tx).flat(),sum=a=>a.reduce((t,x)=>t+x,0);
 function h(tag,attrs,...kids){const e=document.createElement(tag);Object.assign(e,attrs);e.append(...kids);return e}
 const btn=(label,fn,cls='')=>h('button',{type:'button',onclick:fn,className:cls},label);
@@ -1385,6 +1389,13 @@ function budgetSheet(title,...kids){
   const p=$('picker'),box=h('div',{className:'pick edit',role:'dialog',ariaModal:'true',ariaLabel:title,tabIndex:-1},h('div',{className:'grip'},h('b',{},title),Object.assign(btn('✕',closePicker),{ariaLabel:'Close'})),h('div',{className:'in'},...kids));
   p.onclick=e=>{if(e.target===p)closePicker()};p.enter_=null;p.replaceChildren(box);p.hidden=false;box.focus({preventScroll:true});
 }
+function monthSheet(year=+month.slice(0,4)){
+  const go=m=>{closePicker();month=m;render()},now_=thisMonth(),step=(n,name,cls)=>Object.assign(btn('',()=>{monthSheet(year+n);$('picker').firstChild.style.animation='none';$('picker').querySelector('.'+cls).focus({preventScroll:true})},'nav '+cls),{ariaLabel:name});
+  budgetSheet('Go to month',h('div',{className:'yr'},step(-1,'Previous year','prev'),h('b',{},String(year)),step(1,'Next year','next')),
+    h('div',{className:'mos'},...Array.from({length:12},(_,i)=>{const m=year+'-'+String(i+1).padStart(2,'0'),d=new Date(year,i,2),b=btn(d.toLocaleDateString(undefined,{month:'short'}),()=>go(m),m===month?'on':m===now_?'now':'');
+      b.ariaLabel=d.toLocaleDateString(undefined,{month:'long',year:'numeric'})+(m===now_?', this month':'');if(m===month)b.setAttribute('aria-current','true');return b})),
+    month===now_?'':btn('Back to this month',()=>go(now_),'go'));
+}
 function budgetList(){
   const row=(b,open)=>{
     const go=btn('',()=>{closePicker();if(!open)switchBudget(b.id)},'opt');go.append(h('span',{},b.name,h('small',{},open?'Open now':b.count+(b.count===1?' transaction':' transactions'))),open?h('span',{className:'tick',ariaLabel:'Open now'},'✓'):'');
@@ -1573,9 +1584,8 @@ function budget(){
   }
   const eye=glyph(hidden?'Hidden':'Eye',()=>{hidden=!hidden;try{localStorage.setItem('cc-hide',hidden?'1':'0')}catch(e){}render()});
   eye.ariaLabel=hidden?'Show amounts':'Hide amounts';
-  const label=new Date(month+'-02').toLocaleDateString(undefined,{month:'short',year:'numeric'});
-  const jump=h('input',{type:'month',value:month,ariaLabel:'Choose month',onchange:e=>{if(e.target.value){closePad(true);month=e.target.value;e.target.blur();render()}}});
-  const menu=glyph('Menu',()=>{closePad(true);menuOpen=!menuOpen;render()},menuOpen?'on':'');
+  const monthBtn=btn(new Date(month+'-02T12:00').toLocaleDateString(undefined,{month:'short',year:'numeric'}),()=>{closePad(true);render();monthSheet()},'month');monthBtn.append(h('i',{className:'down'}));monthBtn.ariaHasPopup='dialog';
+  const menu=glyph('Menu',()=>{closePad(true);menuOpen=!menuOpen;menuTop=0;render()},menuOpen?'on':'');
   menu.ariaLabel='Menu';menu.ariaExpanded=String(menuOpen);
   const item=(k,label,fn,note)=>{const b=btn('',()=>{menuOpen=false;fn();},'mi');b.innerHTML=svgOf(k);b.append(h('span',{},label,note?h('small',{},note):''));return b};
   const fillTargets=()=>record('Filled targets',()=>{let left=ready();meta.cats.filter(c=>!taxCat(c)).forEach(c=>{const add=c.arch?0:Math.min(left,targetOf(c,month)-assigned(c.id,month));if(add>0){assign(c.id,assigned(c.id,month)+add);left-=add}})});
@@ -1588,7 +1598,7 @@ function budget(){
   const look=h('div',{className:'mi'});look.innerHTML=svgOf('Moon');
   look.append(h('span',{},'Look'),h('div',{className:'seg',role:'group',ariaLabel:'Look'},...[['','Auto'],['light','Light'],['dark','Dark']].map(([v,name])=>{
     const b=btn(name,()=>{theme=v;setTheme(v);try{v?localStorage.setItem('cc-theme',v):localStorage.removeItem('cc-theme')}catch(e){}render()},theme===v?'on':'');b.ariaPressed=String(theme===v);return b})));
-  const panel=!menuOpen?'':h('div',{className:'card menu pop'},
+  const panel=!menuOpen?'':h('div',{className:'card menu pop',onscroll:e=>{menuTop=e.target.scrollTop}},
     item('Grab','Organize categories',()=>{organizing=true;render();$('view').scrollTop=0},'Add, move, rename or archive'),
     archived().length?item('Box','Archived',()=>{render();archivedSheet()},archived().length+(archived().length===1?' category':' categories')):'',
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
@@ -1600,9 +1610,9 @@ function budget(){
   const banner=!free?'':h('div',{className:'banner '+(free<0?'over':'ok')},h('b',{},show(free)),h('span',{},'Ready to assign'));
   const stepBtn=(label,from,to,sign)=>Object.assign(btn(label,()=>{closePad(false);step(from,to,sign)}),{disabled:!(meta[from]||[]).length});
   const tools=h('div',{className:'tools'},iconText(stepBtn('Undo','undo','redo',-1),'Undo'),iconText(btn('Move money',()=>{closePad(true);render();startMove()}),'Swap'),iconText(stepBtn('Redo','redo','undo',1),'Redo',true));
-  return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),h('div',{className:'month'},label,h('i',{className:'down'}),jump),Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
+  return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),monthBtn,Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
     menuOpen?h('div',{className:'mscrim',onclick:()=>{menuOpen=false;render()}}):'',
-    panel,
+    panel&&h('div',{className:'menuat'},panel),
     h('div',{className:hidden?'hide':''},banner,reminder(),tools,
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
@@ -2464,11 +2474,15 @@ document.addEventListener('input',e=>{
   const clean=sign+whole+(rest.length?'.'+rest.join('').slice(0,2):'');
   if(clean!==i.value)i.value=clean;
 },true);
+// on a computer the page itself scrolls, so the header gets a backing once it's pinned
+function pin(){const t=document.querySelector('.top');document.documentElement.classList.toggle('stuck',!!t&&scrollY>0&&t.getBoundingClientRect().top<=(sampling?$('sbar').offsetHeight+9:1))}
+addEventListener('scroll',pin,{passive:true});
 function render(){
   sampleBar();
   $('tabs').replaceChildren(...Object.keys(TABICONS).map(tabButton));
   $('view').replaceChildren(...(tab==='Budget'?budget():tab==='Targets'?targets():tab==='Paycheck'?paycheck():tab==='Reports'?reports():tab==='Accounts'?accounts():register()));
-  shrink();
+  shrink();if(sampling)document.documentElement.style.setProperty('--sbar',$('sbar').offsetHeight+'px');pin();
+  if(menuOpen){const m=document.querySelector('.menuat .menu');if(m){m.style.setProperty('--sbh',sampling?$('sbar').offsetHeight+12+'px':'0px');m.scrollTop=menuTop}}
 }
 (async()=>{
   try{
