@@ -710,6 +710,9 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .addsub{display:block;width:100%;min-height:50px;margin:.8rem 0;border:0;border-radius:99px;background:var(--btn);color:var(--bt);font-weight:800;font-size:1rem}
 .mv .catbtn .pill{flex:none;margin-left:.6rem;font-size:1rem}
 .subsum{margin:0 0 .5rem .2rem;color:var(--mute);font-size:.95rem}.subadd,.subin{flex:none!important;min-width:5.6rem;min-height:44px;padding:.3rem .8rem;border-radius:99px;font-weight:800;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}.subadd{border:0;background:var(--sel);color:var(--key)}.subin{color:var(--mute)}.subrow .prog{margin-top:.35rem;max-width:11rem;background:var(--sel)}
+.up .ur>button.sk{background:none;color:var(--mute);padding:.3rem .6rem}
+.plh{margin:.7rem 0 .3rem .2rem!important;font-size:1rem}.pick .halves{margin:0;padding-top:.2rem;padding-bottom:.2rem}.pick .halves .halfrow{min-height:52px;padding:.3rem 0}.plrest{display:flex;justify-content:space-between;margin:.9rem .3rem .5rem}.extra{margin:.2rem 0 .3rem .2rem!important}
+.payrow{display:flex;align-items:center;justify-content:space-between;gap:.8rem;width:100%;min-height:60px;margin:.8rem 0;text-align:left;font-weight:400;color:var(--ink)}.payrow small{display:block;color:var(--mute);font-size:.86rem}.payrow b{color:var(--key)}
 </style>
 </head>
 <body>
@@ -727,9 +730,9 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 <div class="picker" id="choice" hidden></div>
 <script>
 const $=id=>document.getElementById(id),money=c=>(c<0?'-$':'$')+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),cents=v=>Math.round(parseFloat(String(v).replace(/[$,\s]/g,'').replace(/^\((.*)\)$/,'-$1'))*100)||0;
-const now=new Date(),iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 let meta={accounts:[{id:'a1',name:'Checking'},{id:'a2',name:'Savings'}],cats:[['tax','Taxes','Federal tax'],['patax','Taxes','PA state tax'],['eit','Taxes','Local tax'],['save','Everyday Savings','Savings'],['tithe','Giving','Tithe'],['gifts','Giving','Gifts'],['family','Bills','Family Contribution'],['c1','Bills','Insurance'],['c0','Bills','Gas'],['subs','Bills','Subscriptions'],['c3','Everyday Spending','Spending'],['c2','Everyday Spending','Food']].map(([id,group,name])=>({id,group,name,target:0})),assigned:{}};
-let tx={},tab='Budget',month=iso(now).slice(0,7),editing=null,find='',acctView='',organizing=false,menuOpen=false,menuTop=0,adjust=false,editPreset=false,col=null,queue=Promise.resolve(),arm=null;
+let tx={},tab='Budget',month=iso(new Date()).slice(0,7),editing=null,find='',acctView='',organizing=false,menuOpen=false,menuTop=0,adjust=false,editPreset=false,col=null,queue=Promise.resolve(),arm=null;
 const say=t=>$('note').textContent=t,all=()=>Object.values(tx).flat(),sum=a=>a.reduce((t,x)=>t+x,0);
 function h(tag,attrs,...kids){const e=document.createElement(tag);Object.assign(e,attrs);e.append(...kids);return e}
 const btn=(label,fn,cls='')=>h('button',{type:'button',onclick:fn,className:cls},label);
@@ -823,7 +826,7 @@ const markUsed=id=>{const c=meta.cats.find(x=>x.id===id);if(c)c.used=true};
 function assign(id,v){if(v||assigned(id,month))markUsed(id);(meta.assigned[month]=meta.assigned[month]||{})[id]=v;save('meta')}
 const locked=c=>c.used||Object.values(meta.assigned).some(a=>a[c.id])||all().some(t=>t.cat===c.id);
 // dated log of money going into and out of categories
-function logIt(m,id,v,why,on=iso(now)){if(v)meta.log=[...(meta.log||[]),{on,at:Date.now(),m,id,v,why}].slice(-400)}
+function logIt(m,id,v,why,on=iso(new Date())){if(v)meta.log=[...(meta.log||[]),{on,at:Date.now(),m,id,v,why}].slice(-400)}
 let histCat=null;
 function historyList(){
   const show=v=>hidden?'••••••':(v>0?'+':'')+money(v),nameOf=id=>catOf(id)?.name||(id.startsWith('card:')?'Deleted card':'Deleted category');
@@ -852,7 +855,8 @@ function record(why,fn){
 function step(from,to,sign){
   let e=(meta[from]||[]).pop();if(!e)return;
   if(e.ad&&!e.txs){
-    month=e.m;Object.entries(e.ad).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{if(catOf(id)){(meta.assigned[m]=meta.assigned[m]||{})[id]=(meta.assigned[m][id]||0)+sign*v;logIt(m,id,sign*v,sign<0?'Undo':'Taken back')}}));
+    month=e.m;Object.entries(e.ad).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{if(catOf(id)){(meta.assigned[m]=meta.assigned[m]||{})[id]=(meta.assigned[m][id]||0)+sign*v;logIt(m,id,sign*v,sign<0?'Undo':e.plan?'Redo':'Taken back')}}));
+    if(e.half)meta.halves=e.half[sign<0?0:1];if(e.fill)meta.subFill=e.fill[sign<0?0:1];if(e.plan)meta.planDone=e.plan[sign<0?0:1];
     meta[to]=[...(meta[to]||[]),e];save('meta');return render();
   }
   if(e.txs){
@@ -941,11 +945,11 @@ function yearSaved(c,m){
 // the line under the name: the next payment, or the first one there isn't enough for
 function subText(c,av,m){
   const here=thisMonth(),today=iso(new Date());if(m<here||!(meta.subs||[]).some(x=>x.cat===c.id))return '';
-  const parts=subParts(c.id,m),coming=parts.flatMap(p=>p.due.filter(d=>d>=today).map(d=>({d,name:p.x.name,amt:p.x.amt}))).sort((a,b)=>a.d.localeCompare(b.d));
+  const parts=subParts(c.id,m),coming=parts.flatMap(p=>p.due.map(d=>({d,name:p.x.name,amt:p.x.amt}))).sort((a,b)=>a.d.localeCompare(b.d));
   if(parts.some(p=>p.x.every==='y'))av-=sum(Object.values(yearSaved(c,m)).filter(l=>l.due.slice(0,7)!==m).map(l=>l.held));
   let need=0;
-  for(const [i,t] of coming.entries()){need+=t.amt;if(coming[i+1]?.d!==t.d&&need>av)return hidden?'••••••':'Needs '+money(need-av)+' by '+shortDay(t.d)}
-  const later=coming.length||m>here?coming:parts.map(p=>({d:nextDue(p.x,p.next>today?p.next:today),name:p.x.name,amt:p.x.amt})).sort((a,b)=>a.d.localeCompare(b.d));
+  for(const [i,t] of coming.entries()){need+=t.amt;if(coming[i+1]?.d!==t.d&&need>av)return hidden?'••••••':'Needs '+money(need-av)+(t.d<today?' for ':' by ')+shortDay(t.d)}
+  const ahead=coming.filter(t=>t.d>=today),later=ahead.length||m>here?ahead:parts.map(p=>({d:nextDue(p.x,p.next>today?p.next:today),name:p.x.name,amt:p.x.amt})).sort((a,b)=>a.d.localeCompare(b.d));
   if(!later.length)return '';
   const next=later.filter(t=>t.d===later[0].d),names=[...new Set(next.map(t=>t.name))];
   return hidden?'••••••':'Next: '+(names.length>2?names.length+' payments':names.join(' and '))+' '+money(sum(next.map(t=>t.amt)))+', '+shortDay(later[0].d);
@@ -962,7 +966,7 @@ function subSheet(c,msg=''){
     const n=(meta.undo||[]).at(-1),was=meta.subFill||{};
     record('Subscriptions',()=>assign(c.id,assigned(c.id,month)+v));
     const keep=Object.fromEntries(Object.entries(was).filter(([m])=>m>=addMonths(thisMonth(),-13)));
-    meta.subFill={...keep,[month]:f||fillOf(c,month).f};
+    meta.subFill={...keep,[month]:{...(was[month]||{}),...(f||fillOf(c,month).f)}};
     const last=(meta.undo||[]).at(-1);if(last&&last!==n)last.fill=[was,meta.subFill];
     save('meta');again('');
   };
@@ -1005,9 +1009,20 @@ function payText(c,av){
 // payday: bills that get half from each paycheck. meta.halves remembers which paychecks each bill has already had its half from
 const payCount=(c,av)=>Math.max(0,Math.floor(av*2/payOf(c))/2);
 const halfBills=()=>meta.cats.filter(c=>c.count&&c.half&&!c.arch&&!payLine(c)&&payOf(c)>0);
+// meta.payday is one payday and how often it comes; the rest are worked out from it
+const PAYS=[['w','Every week'],['b','Every 2 weeks'],['m','Every month']];
+function nextPay(from,p=meta.payday){
+  const [y,m,d]=p.date.split('-').map(Number),far=p.every==='m'?new Date(y-3,m-1,Math.min(d,28)):new Date(y,m-1,d-14*80);
+  return nextDue({date:iso(far),every:p.every,day:d},from);
+}
+const moveDay=(d,n)=>{const [y,k,v]=d.split('-').map(Number);return iso(new Date(y,k-1,v+n))};
+// the payday a paycheck belongs to, when it came in a few days early or late
+const nearPay=d=>[0,1,-1,2,-2,3,-3].map(n=>moveDay(d,n)).find(x=>nextPay(x)===x)||'';
+const threes=(from=iso(new Date()))=>{const out=[];if(meta.payday?.every!=='b')return out;for(let d=nextPay(from),end=moveDay(from,365);d<end;d=nextPay(dayAfter(d)))if(Number(d.slice(8))>28)out.push(d);return out};
 function paydays(){
-  const total=sum(halfBills().map(halfOf)),today=iso(new Date()),since=iso(new Date(Date.now()-10*864e5));
-  return !total?[]:all().filter(t=>t.amt>0&&!t.xfer&&!t.cat&&t.date>=since&&t.date<=today&&t.payee!=='Starting balance'&&!outside(meta.accounts.find(a=>a.id===t.acct))&&(t.split||t.payee==='Paycheck'||t.amt>=total)).map(t=>t.id);
+  const total=sum(halfBills().map(halfOf))||10000,today=iso(new Date()),since=iso(new Date(Date.now()-10*864e5));
+  if(!halfBills().length&&!(meta.subs||[]).length)return [];
+  return all().filter(t=>t.amt>0&&!t.xfer&&!t.cat&&t.date>=since&&t.date<=today&&t.payee!=='Starting balance'&&!outside(meta.accounts.find(a=>a.id===t.acct))&&(t.split||t.payee==='Paycheck'||t.amt>=total&&(!meta.payday||nearPay(t.date)))).map(t=>t.id);
 }
 function halvesDue(){if(month!==thisMonth())return [];const p=paydays();return !p.length?[]:halfBills().filter(c=>p.some(id=>!(meta.halves?.[c.id]||[]).includes(id)))}
 function gaveHalf(cats,fn){
@@ -1016,23 +1031,71 @@ function gaveHalf(cats,fn){
   const last=(meta.undo||[]).at(-1);if(fn&&last&&last!==n)last.half=[was,meta.halves];
   save('meta');
 }
-function halfSheet(){
-  const list=halvesDue();if(!list.length)return render();
-  const show=v=>hidden?'••••••':money(v),free=ready(),on=new Set();let left=free;
-  list.forEach(c=>{if(halfOf(c)<=left){on.add(c);left-=halfOf(c)}});
-  const why=h('p',{className:'err',role:'status'}),go=btn('',()=>{
-    const cats=list.filter(c=>on.has(c));
-    gaveHalf(list,()=>record('Half payments',()=>cats.forEach(c=>assign(c.id,assigned(c.id,month)+halfOf(c)))));
-    closePicker();render();
-  },'go');
-  const tell=()=>{const t=sum([...on].map(halfOf)),over=t>free;go.textContent='Add '+show(t);go.disabled=!t||over;why.textContent=over?'That’s '+show(t-free)+' more than you have ready to assign.':''};
-  const rows=list.map(c=>{
-    const av=available(c.id,month),b=btn('',()=>{on.has(c)?on.delete(c):on.add(c);paint();tell()},'halfrow'),ck=h('span',{className:'ck',ariaHidden:'true'});
-    const paint=()=>{b.ariaChecked=String(on.has(c));ck.textContent=on.has(c)?'✓':''};
-    b.append(ck,h('span',{className:'nm'},c.name,hidden?'':h('small',{},payCount(c,av)+' → '+payCount(c,av+halfOf(c))+(payCount(c,av+halfOf(c))===1?' payment':' payments'))),h('b',{},show(halfOf(c))));
-    b.setAttribute('role','checkbox');paint();return b;
+// what a paycheck has to cover before the next one: payments due, halves, and a share for yearly ones. Null when there's nothing new to plan
+function payPlan(){
+  if(month!==thisMonth()||!meta.payday)return null;
+  const ids=paydays();if(ids.every(id=>(meta.planDone||[]).includes(id)))return null;
+  const today=iso(new Date()),paid=all().filter(t=>ids.includes(t.id)).map(t=>t.date).sort().at(-1),start=nearPay(paid)||paid;
+  let end=nextPay(dayAfter(start));if(end<=today)end=nextPay(dayAfter(today));
+  const first=start.slice(0,7)<month?month:start.slice(0,7)>month?month:start.slice(0,7),third=meta.payday.every==='b'&&Number(start.slice(8))>28,due=new Map(),year=[];
+  meta.cats.filter(c=>!c.arch&&(meta.subs||[]).some(x=>x.cat===c.id)).forEach(c=>{
+    for(let m=first;m<=end.slice(0,7);m=addMonths(m,1)){
+      const w=fillOf(c,m);
+      w.parts.forEach(p=>{
+        const f=w.f[p.x.id],yearly=p.x.every==='y',items=p.items.filter(i=>i.to>f&&(yearly?m===first||i.d<end:i.d<end));if(!items.length)return;
+        const to=items.at(-1).to,put={m,cat:c.id,sub:p.x.id,to,v:to-f};
+        if(yearly){const d=nextDue(p.x,p.next);year.push({d,name:p.x.name,note:p.paid.length?'Next due '+shortDay(d):'Due '+shortDay(d),v:put.v,puts:[put]});return}
+        const row=due.get(p.x.id)||due.set(p.x.id,{days:[],name:p.x.name,v:0,puts:[]}).get(p.x.id);row.v+=put.v;row.puts.push(put);row.days.push(...items.map(i=>i.d));
+      });
+    }
   });
-  tell();budgetSheet('Add half payments',h('div',{className:'card halves'},...rows),why,go,btn('Not this paycheck',()=>{gaveHalf(list);closePicker();render()},'rm plainb'));
+  const list=[...due.values()].map(r=>({...r,d:r.days[0],note:r.days.map((d,i)=>i&&d.slice(0,7)===r.days[i-1].slice(0,7)?Number(d.slice(8)):shortDay(d)).join(', ')}));
+  const halves=halvesDue().map(c=>{const av=available(c.id,month),n=payCount(c,av+halfOf(c));return {d:'',name:c.name,note:payCount(c,av)+' → '+n+(n===1?' payment':' payments'),v:halfOf(c),bill:c,puts:[{m:month,cat:c.id,v:halfOf(c)}]}});
+  const by=(a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name),secs=[['Due before your next check',list.sort(by)],['Half payments',halves],['Saving for yearly',year.sort(by)]].filter(x=>x[1].length);
+  let left=ready();const on=new Set();
+  // the 3rd check of a month leaves the halves off, since two already make a whole payment
+  secs.flatMap(x=>x[1]).forEach(r=>{if(r.v<=left&&!(third&&r.bill)){on.add(r);left-=r.v}});
+  return secs.length?{start,end,third,secs,on,ids}:null;
+}
+function endPlan(plan,rows){
+  const was=[meta.halves||{},meta.subFill||{},meta.planDone||[]],ad={},fill={...was[1]},here=month;
+  rows.flatMap(r=>r.puts).forEach(p=>{
+    if(p.sub){if(!fill[p.m]?._)fill[p.m]={...(was[1][p.m]||{}),_:{}};if(!fill[p.m]._[p.cat]){fill[p.m]._[p.cat]=1;Object.assign(fill[p.m],fillOf(catOf(p.cat),p.m).f)}fill[p.m][p.sub]=p.to}
+    (ad[p.m]=ad[p.m]||{})[p.cat]=(ad[p.m][p.cat]||0)+p.v;
+  });
+  Object.values(fill).forEach(o=>{delete o._});
+  Object.entries(ad).forEach(([m,a])=>{month=m;Object.entries(a).forEach(([id,v])=>{assign(id,assigned(id,m)+v);logIt(m,id,v,'Payday plan')})});month=here;
+  const bills=plan.secs.flatMap(x=>x[1]).filter(r=>r.bill);
+  meta.halves={...was[0],...Object.fromEntries(bills.map(r=>[r.bill.id,plan.ids]))};meta.subFill=fill;meta.planDone=plan.ids;
+  if(rows.length){meta.undo=[...(meta.undo||[]),{m:month,d:{},u:[],ad,half:[was[0],meta.halves],fill:[was[1],fill],plan:[was[2],plan.ids]}].slice(-5);meta.redo=[]}
+  save('meta');closePicker();render();
+}
+function planSheet(){
+  const plan=payPlan();if(!plan)return render();
+  const show=v=>hidden?'••••••':money(v),free=ready(),on=plan.on,all_=plan.secs.flatMap(x=>x[1]);
+  const why=h('p',{className:'err',role:'status'}),rest=h('b',{}),go=btn('',()=>endPlan(plan,all_.filter(r=>on.has(r))),'go');
+  const tell=()=>{const t=sum([...on].map(r=>r.v)),over=t>free;go.textContent=(on.size===all_.length?'Fill it all, ':'Fill these, ')+show(t);go.disabled=!t||over;rest.textContent=show(free-t);why.textContent=over?'That’s '+show(t-free)+' more than you have ready to assign.':''};
+  const row=r=>{
+    const b=btn('',()=>{on.has(r)?on.delete(r):on.add(r);paint();tell()},'halfrow'),ck=h('span',{className:'ck',ariaHidden:'true'}),paint=()=>{b.ariaChecked=String(on.has(r));ck.textContent=on.has(r)?'✓':''};
+    b.append(ck,h('span',{className:'nm'},r.name,r.bill&&hidden?'':h('small',{},r.note)),h('b',{},show(r.v)));b.setAttribute('role','checkbox');paint();return b;
+  };
+  tell();
+  budgetSheet('Payday plan',h('p',{className:'subsum'},shortDay(plan.start)+' to '+shortDay(moveDay(plan.end,-1))+'. Next paycheck '+shortDay(plan.end)+'.'),
+    plan.third?h('p',{className:'why extra'},'This is your 3rd paycheck this month, so your half payments are left off.'):'',
+    ...plan.secs.flatMap(([t,rows])=>[h('h3',{className:'plh'},t),h('div',{className:'card halves'},...rows.map(row))]),
+    h('div',{className:'plrest'},h('span',{},'Left after this'),rest),why,go,btn('Not this paycheck',()=>endPlan(plan,[]),'rm plainb'));
+}
+function paydaySheet(then){
+  const p=meta.payday,date=h('input',{type:'date',value:p?nextPay(iso(new Date())):'',ariaLabel:'Next payday'}),every=select(PAYS,p?.every||'b','How often'),info=h('p',{className:'why',style:'margin:0 0 .8rem'}),err=h('p',{className:'err',role:'status'});
+  const read=()=>({date:date.value,every:every.value});
+  const tell=()=>{
+    err.textContent='';if(!date.value)return info.textContent='';
+    const q=read(),a=nextPay(dayAfter(date.value),q),b=nextPay(dayAfter(a),q),was=meta.payday;meta.payday=q;const more=threes();meta.payday=was;
+    info.textContent='After that: '+shortDay(a)+' and '+shortDay(b)+'.'+(more.length?' Months with 3 paychecks: '+more.map(d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'long',year:'numeric'})).join(', ')+'.':'');
+  };
+  date.onchange=date.oninput=every.onchange=tell;
+  const done=()=>{if(!date.value)return err.textContent='Pick a payday.';meta.payday=read();save('meta');closePicker();render();if(then&&payPlan())planSheet();else brief('Saved your payday.')};
+  budgetSheet('When do you get paid?',h('label',{},'Next payday',date),h('label',{},'How often',every),info,err,btn('Save',done,'go'),then?btn('Not now',()=>{meta.planDone=paydays();save('meta');closePicker();render()},'rm plainb'):'');$('picker').enter_=done;tell();
 }
 const toneOf=(c,m)=>{const av=available(c.id,m);return av<0?'over':targetOf(c,m)>assigned(c.id,m)?'under':av>0?'ok':'zero'};
 const freePill=()=>{const v=ready();return h('span',{className:'pill '+(v<0?'over':v>0?'ok':'zero')},hidden?'••••••':money(v))};
@@ -1336,22 +1399,31 @@ const snapshot=k=>({id:copyId(k),bid:meta.bid||'',at:Date.now(),count:all().leng
 let sampling=null;
 function sampleBudget(){
   const now_=new Date(),day=n=>iso(new Date(now_.getFullYear(),now_.getMonth(),now_.getDate()+n)),m=thisMonth(),m0=day(-57).slice(0,7),first=m+'-01',list=[];let n=0;
-  const cat=(id,group,name,target=0)=>({id,group,name,target,used:true}),t=(on,payee,amt,cat,acct,x={})=>list.push({id:'smp'+(++n),date:day(on),payee,memo:'',amt,cat,acct,...x});
+  const cat=(id,group,name,target=0,x={})=>({id,group,name,target,used:true,...x}),t=(on,payee,amt,cat,acct,x={})=>list.push({id:'smp'+(++n),date:typeof on==='string'?on:day(on),payee,memo:'',amt,cat,acct,...x});
   const move=(on,amt,from,to,cat='')=>{const xfer='smpx'+n;t(on,'Transfer',-amt,cat,from,{xfer});t(on,'Transfer',amt,'',to,{xfer})};
   const start=(acct,amt)=>list.push({id:'start-'+acct,date:day(-57),payee:'Starting balance',amt,cat:'',acct}),assigned={},log=[];
-  const give=(k,o,why,on)=>Object.entries(o).forEach(([id,v])=>{const a=assigned[k]=assigned[k]||{};a[id]=(a[id]||0)+v;log.push({on,at:Date.now(),m:k,id,v,why})});
+  const give=(k,o,why,on)=>Object.entries(o).forEach(([id,v])=>{if(!v)return;const a=assigned[k]=assigned[k]||{};a[id]=(a[id]||0)+v;log.push({on,at:Date.now(),m:k,id,v,why})});
   const pay=on=>{const split={tithe:19000,save:76950,family:17100};t(on,'Paycheck',190000,'','chk',{split,tax:0,logged:true});give(day(on).slice(0,7),split,'Paycheck',day(on))};
-  start('chk',120000);start('sav',300000);start('visa',-18000);start('loan',-850000);start('roth',1200000);
-  pay(-44);t(-42,'Grocery store',-8642,'food','chk');t(-40,'Gas station',-4110,'gas','visa');move(-36,20000,'chk','sav');t(-32,'Gift shop',-5499,'gifts','visa',{memo:'Birthday present'});
-  t(-25,'Car insurance',-11800,'ins','chk');move(-23,27500,'chk','loan','car');t(-21,'Movie streaming',-1549,'subs','visa',{sub:'smpsub'});t(-18,'Church',-19000,'tithe','chk');pay(-17);
+  // the newest paycheck is from today, or a few days back when the month is nearly over, so the payday plan has its halves in it
+  const paid=-Math.max(0,now_.getDate()-28);
+  start('chk',90000);start('sav',300000);start('visa',-18000);start('loan',-850000);start('roth',1200000);
+  [-42,-28,-14,0].forEach(k=>pay(paid+k));
+  t(-42,'Grocery store',-8642,'food','chk');t(-40,'Gas station',-4110,'gas','visa');move(-36,60000,'chk','sav');t(-32,'Gift shop',-5499,'gifts','visa',{memo:'Birthday present'});
+  t(-25,'Car insurance',-11800,'ins','chk');move(-23,27500,'chk','loan','car');t(-20,'Church',-38000,'tithe','chk');t(-18,'Phone company',-4500,'phone','chk');
   t(-16,'Grocery store',-9215,'food','visa');move(-14,29158,'chk','visa');move(-13,15000,'chk','roth','ret');t(-11,'Online store',2499,'spend','visa',{memo:'Refund for a return'});t(-10,'Birthday money',5000,'','chk');
   t(-9,'Pizza night',-3860,'spend','visa');t(-6,'Gas station',-4425,'gas','visa');t(-4,'Market change',18640,'','roth',{mkt:true});t(7,'Concert tickets',-6000,'spend','visa');
   list.push({id:'smpint',date:first,payee:'Interest (estimate)',memo:'',amt:-4179,cat:'',acct:'loan',mkt:true});
-  give(m0,{save:300000,food:30000,gas:4000,spend:15000,gifts:10000,ins:11800,car:27500,subs:1549,ret:15000},'Typed in',day(-44));give(m,{food:25000,gas:4000,spend:15000,gifts:4000,ins:11800,car:27500,subs:1549,ret:15000},'Typed in',day(-1));
-  const cats=[cat('food','Everyday Spending','Food',30000),cat('spend','Everyday Spending','Spending',15000),cat('family','Bills','Family Contribution'),cat('gas','Bills','Gas'),{...cat('ins','Bills','Car Insurance',11800),every:'d',goal:{amt:70800,by:addMonths(m,6),since:m,yearly:true}},cat('car','Bills','Car Payment',27500),cat('subs','Bills','Subscriptions',1549),cat('save','Everyday Savings','Savings'),cat('ret','Everyday Savings','Retirement'),cat('tithe','Giving','Tithe'),cat('gifts','Giving','Gifts')];
+  // subscriptions: weekly, monthly and yearly, with one that was due yesterday and hasn't been added
+  const sub=(id,name,amt,every,date,x={})=>({id:'smps'+id,cat:'subs',name,amt,every,date,day:Number(date.slice(8)),acct:'visa',...x}),yest=day(-1),back=addMonths(yest.slice(0,7),-1),[by,bm]=back.split('-').map(Number);
+  const cloud=back+'-'+String(Math.min(Number(yest.slice(8)),new Date(by,bm,0).getDate())).padStart(2,'0'),yearly=(id,name,amt,k,d)=>sub(id,name,amt,'y',addMonths(m,k-12)+d,{first:addMonths(m,k)+d,start:m0});
+  const subs=[sub(1,'Round-up investing',500,'w',day(-2)),sub(2,'Movie streaming',1549,'m',day(-21)),sub(3,'Music',1099,'m',day(-12)),{...sub(4,'Photo storage',299,'m',cloud),day:Number(yest.slice(8))},yearly(5,'Password manager',3600,5,'-15'),yearly(6,'Warehouse club',6500,9,'-10')];
+  [-30,-23,-16,-9,-2].forEach(k=>t(k,subs[0].name,-500,'subs','visa',{sub:'smps1'}));subs.slice(1,4).forEach(x=>t(x.date,x.name,-x.amt,'subs','visa',{sub:x.id}));
+  for(let k=m0;k<=m;k=addMonths(k,1))give(k,{subs:sum(list.filter(x=>x.cat==='subs'&&x.date.startsWith(k)).map(x=>-x.amt))+(k<m?sum(subs.slice(4).map(x=>yearShare(x,k))):0)},'Subscriptions',day(-1));
+  give(m0,{save:300000,food:30000,gas:4000,spend:15000,gifts:10000,ins:23600,phone:4500,car:27500,ret:15000,trip:20000},'Typed in',day(-44));give(m,{food:25000,gas:4000,spend:15000,gifts:4000,ins:5900,phone:2250,car:27500,ret:15000,trip:20000},'Typed in',day(-1));
+  const cats=[cat('food','Everyday Spending','Food',30000),cat('spend','Everyday Spending','Spending',15000),cat('gas','Everyday Spending','Gas'),cat('ins','Bills','Car Insurance',11800,{every:'m',per:11800,count:true,half:true}),cat('phone','Bills','Phone',4500,{every:'m',per:4500,count:true,half:true}),cat('subs','Bills','Subscriptions',Math.round(sum(subs.map(x=>x.amt*PER[x.every])))),cat('car','Bills','Car Payment',27500),cat('family','Bills','Family Contribution'),cat('save','Everyday Savings','Savings'),cat('trip','Everyday Savings','Vacation',20000,{every:'d',goal:{amt:140000,by:addMonths(m,5),since:m}}),cat('ret','Everyday Savings','Retirement'),cat('tithe','Giving','Tithe'),cat('gifts','Giving','Gifts')];
   const tx={};list.forEach(x=>(tx[x.date.slice(0,7)]=tx[x.date.slice(0,7)]||[]).push(x));
-  return {tx,meta:{accounts:[{id:'chk',name:'Checking'},{id:'sav',name:'Savings'},{id:'visa',name:'Visa',type:'Credit'},{id:'loan',name:'Car loan',type:'Loan',loan:{rate:5.9,pay:27500,orig:0,next:addMonths(m,1)}},{id:'roth',name:'Roth IRA',type:'Tracking',asOf:day(-4)}],cats,assigned,log,w2:true,setup:4,
-    custom:{tithe:{to:'tithe',rate:10},save:{to:'save',rate:45},family:{to:'family',rate:10}},subs:[{id:'smpsub',cat:'subs',name:'Movie streaming',amt:1549,every:'m',date:day(-21),day:Number(day(-21).slice(8))}]}};
+  return {tx,meta:{accounts:[{id:'chk',name:'Checking'},{id:'sav',name:'Savings'},{id:'visa',name:'Visa',type:'Credit'},{id:'loan',name:'Car loan',type:'Loan',loan:{rate:5.9,pay:27500,orig:0,next:addMonths(m,1)}},{id:'roth',name:'Roth IRA',type:'Tracking',asOf:day(-4)}],cats,assigned,log,w2:true,setup:4,payday:{date:day(paid),every:'b'},
+    custom:{tithe:{to:'tithe',rate:10},save:{to:'save',rate:45},family:{to:'family',rate:10}},subs}};
 }
 function freshView(){
   month=thisMonth();tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;delAcct=iconPick=null;loanMore=false;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();clearTimeout(noteTimer);say('');
@@ -1381,7 +1453,13 @@ async function dailyCopy(){
   }catch(e){}
 }
 document.addEventListener('dblclick',e=>{if(!e.target.closest?.('input,textarea'))e.preventDefault()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!sampling&&!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
+// left open overnight: move to the new day, and to the new month if this month was showing
+let openDay=iso(new Date());
+function newDay(){
+  const day=iso(new Date());if(day===openDay||sampling||col||draft||pad_||moving||!$('picker').hidden||!$('setup').hidden||document.activeElement?.matches('input,textarea'))return;
+  if(month===openDay.slice(0,7))month=day.slice(0,7);openDay=day;render();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){newDay();if(!sampling&&!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
 // swaps in another budget, keeping the current one as a copy first
 async function replaceWith(v){
   if(sampling)return;
@@ -1636,11 +1714,11 @@ const HELP=[
     'Pick how often: weekly, biweekly, monthly or **By a date**.',
     'With **By a date**, enter the total and when you need it. The app works out how much to save each month.',
     'When you have money to assign, open **☰ > Fill targets** and the app fills them for you, from the top down.'],
-    ['Fill targets stops when Ready to assign runs out.','To see how many payments a bill has saved, open **☰ > Organize categories**, tap its name and turn on **Count payments**.','If you put in half from each paycheck, turn on **Half each paycheck** too. Then tap the category on the Budget tab, tap **Add half a payment** and tap **Done**.','After you add a paycheck, an **Add half payments** button shows on the Budget tab. It does all of those bills at once.'],'Go to Targets',helpGo('Targets')],
+    ['Fill targets stops when Ready to assign runs out.','To see how many payments a bill has saved, open **☰ > Organize categories**, tap its name and turn on **Count payments**.','If you put in half from each paycheck, turn on **Half each paycheck** too. Then tap the category on the Budget tab, tap **Add half a payment** and tap **Done**.','After you add a paycheck, a **Payday plan** button shows on the Budget tab. It fills your half payments, plus the subscriptions due before your next check, all at once. Set your payday at the bottom of the **Paycheck** tab.'],'Go to Targets',helpGo('Targets')],
   ['subs','History','Track subscriptions','Get reminded on the day they’re due',[
     'Go to **Targets**, scroll down and tap **+ Add subscription**.',
     'Enter the name, the amount, how often it repeats and the next payment date. Your account doesn’t change until you pay it.',
-    'On the day it’s due, it shows at the top of your Budget tab. Tap **Add** to record it.'],
+    'On the day it’s due, it shows at the top of your Budget tab and stays there until you tap **Add** or **Skip**.'],
     ['The app doesn’t send phone notifications. You’ll see it when you open the app.','Under the category’s name on your Budget tab, you’ll see the next payment, or what’s missing for it. To see the whole month, tap the category and then **See payments**.','In **See payments**, each one has a button that puts in one payment from Ready to assign. Yearly ones show how much is saved so far.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split up so the money is ready by the date they’re due.','Just paid one? You can also add it with **+ Transaction**. Pick your subscriptions category and set **Repeats**.','If the price changes, go to **Targets** and tap **Edit** next to it. Payments you already made stay the same. You can remove one there too.'],'Go to Targets',helpGo('Targets')]]],
 ['Cards, loans and investments',[
   ['cards','card','Use a credit card','See what’s set aside to pay it',[
@@ -1715,7 +1793,7 @@ function budget(){
   if(histCat!==null)return historyList();
   if(sampling)backing=false;
   if(backing)return backup();
-  const future=month>iso(now).slice(0,7),monthOnly=Math.max(0,sum((tx[month]||[]).filter(income).map(t=>t.amt))-sum(Object.values(meta.assigned[month]||{})));
+  const future=month>iso(new Date()).slice(0,7),monthOnly=Math.max(0,sum((tx[month]||[]).filter(income).map(t=>t.amt))-sum(Object.values(meta.assigned[month]||{})));
   const preset=new Set(RATES.filter(active).map(r=>meta.custom?.[r[0]]?.to||meta.cats.find(c=>c.group.toLowerCase()===r[3].toLowerCase()&&c.name.toLowerCase()===r[4].toLowerCase())?.id||r[0]));
   const free=future?monthOnly:ready(),show=v=>hidden?'••••••':money(v);
   const rows=[];let block;
@@ -1766,9 +1844,11 @@ function budget(){
     look,seeAs,editPay,
     ...(col||sampling?[]:[budgets.length?item('Stack','Switch budget',()=>{render();budgetList()},'Open now: '+budgetName()):'',item('NewDoc','New budget',()=>{render();startSetup(true)},'Your current budget is kept')]),
     item('Help','How to use',()=>openHelp(''),'A guide to every feature'));
-  const halfBar=()=>{
-    const list=pad_?[]:halvesDue();if(!list.length||free<Math.min(...list.map(halfOf)))return '';
-    const b=btn('',()=>halfSheet(),'halfbar');b.append(h('span',{},'Add half payments'),h('span',{},show(sum(list.map(halfOf)))));return b;
+  const planBar=()=>{
+    if(pad_||free<=0||month!==thisMonth())return '';
+    const b=btn('',()=>meta.payday?planSheet():paydaySheet(true),'halfbar'),plan=payPlan();
+    if(meta.payday?!plan:paydays().every(id=>(meta.planDone||[]).includes(id)))return '';
+    b.append(h('span',{},'Payday plan'),h('span',{},plan?show(sum(plan.secs.flatMap(x=>x[1]).filter(r=>!(plan.third&&r.bill)).map(r=>r.v))):'Set up'));return b;
   };
   const banner=!free?'':h('div',{className:'banner '+(free<0?'over':'ok')},h('b',{},show(free)),h('span',{},'Ready to assign'));
   const stepBtn=(label,from,to,sign)=>Object.assign(btn(label,()=>{closePad(false);step(from,to,sign)}),{disabled:!(meta[from]||[]).length});
@@ -1776,7 +1856,7 @@ function budget(){
   return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),monthBtn,Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
     menuOpen?h('div',{className:'mscrim',onclick:()=>{menuOpen=false;render()}}):'',
     panel&&h('div',{className:'menuat'},panel),
-    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':dueCard(show),halfBar(),
+    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':dueCard(show),planBar(),
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
       const names=[...new Set(plan.map(p=>catOf(p.id).name))];
@@ -1992,10 +2072,17 @@ function newSub(old){
   let sure=false;const rm=!old?'':btn('Remove subscription',()=>{if(!sure){sure=true;rm.textContent='Tap again to remove';return}meta.subs=meta.subs.filter(y=>y!==old);subTarget(old.cat);closePicker();save('meta');render();brief('Removed '+old.name+'.')},'rm');
   budgetSheet(old?'Edit subscription':'Add subscription',field('Name',name),field('Amount',amt),field('Repeats',every),field('Next payment',date),from.length>1?field('Paid from',acct):'',cats.length>1?field('Category',cat):'',info,err,btn(old?'Save':'Add',done,'go'),rm);$('picker').enter_=done;tell();
 }
-// subscriptions due today that haven't been added yet
-function dueToday(){
-  const today=iso(new Date());
-  return (meta.subs||[]).filter(x=>x.date<today&&meta.cats.some(c=>c.id===x.cat)&&nextDue(x)===today);
+// the oldest payment of a subscription that's due and hasn't been added or skipped. Weekly to monthly ones look back about two months, yearly ones a year
+function dueOf(x){
+  const today=iso(new Date()),back=new Date();back.setDate(back.getDate()-(x.every==='y'?365:62));
+  const last=all().reduce((a,t)=>t.cat===x.cat&&t.amt<0&&t.date>a&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())?t.date:a,x.date);
+  let from=dayAfter(last);if(from<iso(back))from=iso(back);
+  const d=nextDue(x,from);return d<=today?d:'';
+}
+const dueToday=()=>(meta.subs||[]).filter(x=>meta.cats.some(c=>c.id===x.cat)&&dueOf(x)).sort((a,b)=>dueOf(a).localeCompare(dueOf(b)));
+function skipSub(x,due){
+  const back=moveSub(x,due);save('meta');render();
+  brief('Skipped '+x.name+'.',()=>{if(x.date===due)back();save('meta');render()});
 }
 function moveSub(x,due){const was={date:x.date,day:x.day};x.day=x.day||Number(x.date.slice(8));x.date=due;return ()=>{x.date=was.date;if(was.day)x.day=was.day;else delete x.day}}
 function addSub(x,due){
@@ -2004,17 +2091,17 @@ function addSub(x,due){
   brief('Added '+x.name+'.',()=>{const now_=all().find(y=>y.id===t.id);if(now_)save('t-'+drop(now_));if(x.date===due)back();save('meta');render()});
 }
 function dueCard(show){
-  const due=iso(new Date()),list=dueToday();if(!list.length)return '';
-  return h('section',{className:'card up'},h('div',{className:'uh'},list.length>1?'Subscriptions due today':'Subscription due today'),...list.map(x=>{
-    const open=btn('',()=>openSheet(null,{cur:x.amt,pad:false,dir:-1,date:due,due,payee:x.name,cat:x.cat,acct:subAcct(x),every:x.every,picked:true}),'ut');
-    open.append(x.name,h('small',{},show(x.amt)));
-    const add=btn('Add',()=>addSub(x,due));add.ariaLabel='Add '+x.name;return h('div',{className:'ur'},open,add);
+  const today=iso(new Date()),list=dueToday();if(!list.length)return '';
+  return h('section',{className:'card up'},h('div',{className:'uh'},list.length>1?'Subscriptions due':'Subscription due'),...list.map(x=>{
+    const due=dueOf(x),open=btn('',()=>openSheet(null,{cur:x.amt,pad:false,dir:-1,date:due,due,payee:x.name,cat:x.cat,acct:subAcct(x),every:x.every,picked:true}),'ut');
+    open.append(x.name,h('small',{},show(x.amt)+', '+(due===today?'due today':'was due '+shortDay(due))));
+    const add=btn('Add',()=>addSub(x,due)),skip=btn('Skip',()=>skipSub(x,due),'sk');add.ariaLabel='Add '+x.name;skip.ariaLabel='Skip '+x.name;return h('div',{className:'ur'},open,skip,add);
   }));
 }
 function openSheet(t,start){
   editing=t||null;
   const pair=t?.xfer?legs(t):null;
-  draft={cur:t?Math.abs(t.amt):0,acc:null,op:'',fresh:false,pad:!t,dir:t&&t.amt>0?1:-1,date:t?t.date:iso(now),payee:t?t.payee:'',memo:t?.memo||'',cat:t?t.cat:'',acct:t?t.acct:acctView||meta.accounts[0].id};
+  draft={cur:t?Math.abs(t.amt):0,acc:null,op:'',fresh:false,pad:!t,dir:t&&t.amt>0?1:-1,date:t?t.date:iso(new Date()),payee:t?t.payee:'',memo:t?.memo||'',cat:t?t.cat:'',acct:t?t.acct:acctView||meta.accounts[0].id};
   if(pair){const from=pair.find(x=>x.amt<0),to=pair.find(x=>x.amt>0);Object.assign(draft,{dir:0,payee:'',acct:from?.acct||draft.acct,to:to?.acct,cat:from?.cat||to?.cat||(isLoan(to?.acct)?'_rta':'')})}
   if(t&&t.amt<0&&!t.cat&&!t.xfer)draft.cat='_rta';
   draft.every=(meta.subs||[]).find(x=>x.id===t?.sub)?.every||'';
@@ -2053,7 +2140,7 @@ function drawSheet(){
   const hidePad=()=>{if(d.pad){d.pad=false;drawSheet()}};
   const acctField=(label,key,not)=>acctButton({label,value:d[key]??null,not,before:hidePad,onPick:id=>{d[key]=id;drawSheet()}});
   const catField=()=>{
-    const out=d.dir===-1||(d.dir===0&&isLoan(d.to)),m=(d.date||iso(now)).slice(0,7);
+    const out=d.dir===-1||(d.dir===0&&isLoan(d.to)),m=(d.date||iso(new Date())).slice(0,7);
     return catButton({label:'Category',value:out&&!d.cat?null:d.cat,m,cats:meta.cats.filter(c=>!gone(c)||c.id===d.cat),extra:[{...RTA,id:out?'_rta':''}],before:hidePad,onPick:id=>{d.cat=id;d.picked=true;drawSheet()}});
   };
   const repField=()=>d.dir===-1&&isSub(d.cat)?[field('Repeats',bind(select(EVERY,d.every,'Repeats'),'every'))]:[];
@@ -2156,7 +2243,7 @@ let acctChosen=false;
 function register(){
   if(!acctChosen){if(!acctView)acctView=meta.accounts.find(a=>/checking/i.test(a.name)&&!outside(a))?.id||'';acctChosen=true}
   if(picked){const ids=new Set(all().map(t=>t.id));picked.forEach(id=>{if(!ids.has(id))picked.delete(id)})}
-  const show=v=>hidden?'••••••':money(v),today=iso(now);
+  const show=v=>hidden?'••••••':money(v),today=iso(new Date());
   const eye=glyph(hidden?'Hidden':'Eye',()=>{hidden=!hidden;try{localStorage.setItem('cc-hide',hidden?'1':'0')}catch(e){}render()});
   eye.ariaLabel=hidden?'Show amounts':'Hide amounts';
   const which=acctButton({label:'Show account',value:acctView,extra:[{id:'',name:'All accounts'}],onPick:id=>{acctView=id;render()}});
@@ -2208,7 +2295,7 @@ function register(){
 }
 function setStart(id,v){
   const old=all().find(t=>t.id==='start-'+id),oldM=old?drop(old):null;
-  const m=v?put({id:'start-'+id,date:old?old.date:iso(now),payee:'Starting balance',amt:v,cat:'',acct:id}):null;
+  const m=v?put({id:'start-'+id,date:old?old.date:iso(new Date()),payee:'Starting balance',amt:v,cat:'',acct:id}):null;
   if(oldM&&oldM!==m)save('t-'+oldM);if(m)save('t-'+m);
 }
 const TYPES=['Cash','Credit','Loan','Tracking'],mainAcct=()=>meta.accounts.find(a=>/checking/i.test(a.name)&&!outside(a))||meta.accounts.find(a=>!outside(a))||meta.accounts[0];
@@ -2491,7 +2578,7 @@ let paySettings=false,payDraft={amt:'',date:''};
 const taxOf=t=>t.tax??sum(Object.entries(t.split||{}).filter(([id])=>/^tax(es)?$/i.test(meta.cats.find(c=>c.id===id)?.group.trim()||'')).map(e=>e[1]));
 function paycheck(){
   const show$=v=>hidden?'••••••':money(v);
-  const amt=h('input',{inputMode:'decimal',placeholder:'Paycheck amount',value:payDraft.amt||'$',ariaLabel:'Paycheck amount'}),date=h('input',{type:'date',value:payDraft.date||iso(now),ariaLabel:'Pay date',onchange:e=>{payDraft.date=e.target.value}}),
+  const amt=h('input',{inputMode:'decimal',placeholder:'Paycheck amount',value:payDraft.amt||'$',ariaLabel:'Paycheck amount'}),date=h('input',{type:'date',value:payDraft.date||iso(new Date()),ariaLabel:'Pay date',onchange:e=>{payDraft.date=e.target.value}}),
     checking=mainAcct(),out=h('div',{});
   const calc=()=>{const p=cents(amt.value),vals=RATES.slice(0,4).map(r=>skipped(r)?0:isSet(r)?(p>0?setAmt(r):0):Math.round(p*rateOf(r)/100));const left=p-sum(vals);vals.push(...RATES.slice(4).map(r=>isSet(r)?(p>0?setAmt(r):0):Math.round(left*rateOf(r)/100)));return {p,vals,rest:p-sum(vals)}};
   const found=r=>meta.cats.find(c=>c.id===meta.custom?.[r[0]]?.to)||meta.cats.find(c=>c.group.toLowerCase()===r[3].toLowerCase()&&c.name.toLowerCase()===r[4].toLowerCase());
@@ -2548,6 +2635,7 @@ function paycheck(){
       save('meta');save('t-'+put({id:uid(),date:date.value,payee:'Paycheck',amt:c.p,cat:'',acct:checking.id,split,tax,logged:true,memo:tax>0?'Transfer '+money(tax)+' to tax account':''}));
       payDraft={amt:'',date:''};tab='Budget';render();say('');
     },'on wide')),
+    (()=>{const p=meta.payday,b=btn('',()=>paydaySheet(),'payrow card');b.append(h('span',{},'Payday',h('small',{},p?PAYS.find(x=>x[0]===p.every)[1]+', next '+shortDay(nextPay(iso(new Date()))):'Set it to get a plan each time you’re paid')),h('b',{},p?'Edit':'Set up'));return b})(),
     h('h3',{},'Pay history'),...(history.length?history:[h('p',{},'Paychecks you split will show up here.')])];
 }
 // accounts left out of Reports (kept as a list of the ones turned off, so new accounts show up)
