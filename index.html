@@ -704,6 +704,10 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .plan .cat .pays{display:block;color:var(--mute);font-size:.86rem;font-weight:400;line-height:1.35;margin-top:.1rem}
 :root:has(.halfb){--padh:calc(25rem + env(safe-area-inset-bottom,0px))}
 .halfb{width:100%;min-height:46px;margin:.45rem 0 0;border:1px solid var(--edge);border-radius:99px;background:var(--sel);color:var(--ink);font-weight:800;font-size:1rem}.bill{margin:0 0 .9rem}.bill .mi[hidden]{display:none}
+.halfbar{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:50px;margin:.1rem 0 .8rem;padding:0 1.2rem;border:0;border-radius:99px;background:var(--btn);color:var(--bt);font-weight:800;font-size:1rem}
+.halves{margin-bottom:.5rem}.halfrow{display:flex;align-items:center;gap:.8rem;width:100%;min-height:60px;padding:.4rem 0;border:0;border-bottom:1px solid var(--rowline);border-radius:0;background:none;color:var(--ink);text-align:left;font-weight:400;font-size:1rem}.halfrow:last-child{border:0}.halfrow .nm{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3}.halfrow small{display:block;color:var(--mute);font-size:.86rem}.halfrow .ck{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:.85rem;font-weight:800}.halfrow[aria-checked=true] .ck{background:var(--accent);border-color:var(--accent);color:var(--bt)}.edit .go:disabled{opacity:.45}
+.subs{margin-bottom:.3rem}.subrow{display:flex;align-items:center;gap:.8rem;min-height:58px;padding:.4rem 0;border-bottom:1px solid var(--rowline)}.subrow:last-child{border:0}.subrow>span{flex:1;min-width:0;line-height:1.3;overflow-wrap:anywhere}.subrow>b:first-child{flex:1}.subrow small{display:block;color:var(--mute);font-size:.86rem}
+.addsub{display:block;width:100%;min-height:50px;margin:.8rem 0;border:0;border-radius:99px;background:var(--btn);color:var(--bt);font-weight:800;font-size:1rem}
 </style>
 </head>
 <body>
@@ -855,7 +859,7 @@ function step(from,to,sign){
     else{const ids=new Set(e.txs.map(t=>t.id)),n=e.n;e=removeTxs(all().filter(t=>ids.has(t.id)));e.n=n;brief('Deleted '+countTx(n)+'.')}
     meta[to]=[...(meta[to]||[]),e];save('meta');return render();
   }
-  month=e.m;const a=meta.assigned[month]=meta.assigned[month]||{};
+  month=e.m;const a=meta.assigned[month]=meta.assigned[month]||{};if(e.half)meta.halves=e.half[sign<0?0:1];
   Object.entries(e.d).forEach(([id,v])=>{if(catOf(id)){a[id]=(a[id]||0)+sign*v;logIt(month,id,sign*v,sign<0?'Undo':'Redo')}});
   if(e.cat){
     const here=meta.cats.find(c=>c.id===e.cat.id);
@@ -878,17 +882,41 @@ function goalAt(c,m){
 // Yearly ones are spread out. A target typed in by hand is left alone
 const subAvg=id=>Math.round(sum((meta.subs||[]).filter(x=>x.cat===id).map(x=>x.amt*PER[x.every])));
 const bySubs=c=>!c.every&&!c.goal&&(meta.subs||[]).some(x=>x.cat===c.id)&&c.target===subAvg(c.id);
-function subsIn(id,m){
+// what a yearly one sets aside in a month: a twelfth, or whatever gets it ready in time when it was added before its first payment
+function yearShare(x,m){
+  const by=x.first?.slice(0,7);if(!by||m>by)return Math.ceil(x.amt/12);
+  return m<x.start?0:Math.ceil(x.amt/(monthGap(x.start,by)+1));
+}
+const dayAfter=d=>{const [y,k,n]=d.split('-').map(Number);return iso(new Date(y,k-1,n+1))};
+// each subscription in a month: what was paid, and the dates still coming
+function subParts(id,m){
   const mine=all().filter(t=>t.cat===id&&t.amt<0);
-  return Math.round(sum(meta.subs.filter(x=>x.cat===id).map(x=>{
-    if(x.every==='y')return x.amt/12;
-    const paid=mine.filter(t=>t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase()),last=paid.reduce((a,t)=>t.date>a?t.date:a,x.date);
-    let total=-sum(paid.filter(t=>t.date.slice(0,7)===m).map(t=>t.amt));
-    const after=d=>{const [y,k,n]=d.split('-').map(Number);return iso(new Date(y,k-1,n+1))};
-    let from=after(last);if(from<m+'-01')from=m+'-01';
-    for(let due=nextDue(x,from);due.slice(0,7)===m;due=nextDue(x,after(due)))total+=x.amt;
-    return total;
-  })));
+  return (meta.subs||[]).filter(x=>x.cat===id).map(x=>{
+    const all_=mine.filter(t=>t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase()),last=all_.reduce((a,t)=>t.date>a?t.date:a,x.date),paid=all_.filter(t=>t.date.slice(0,7)===m).sort((a,b)=>a.date.localeCompare(b.date)),due=[];
+    let from=dayAfter(last);const next=from;if(from<m+'-01')from=m+'-01';
+    for(let d=nextDue(x,from);d.slice(0,7)===m;d=nextDue(x,dayAfter(d)))due.push(d);
+    return {x,next,paid,due,total:x.every==='y'?yearShare(x,m):x.amt*due.length-sum(paid.map(t=>t.amt))};
+  });
+}
+const subsIn=(id,m)=>Math.round(sum(subParts(id,m).map(p=>p.total)));
+const shortDay=d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
+// the line under the name: the next payment, or the first one there isn't enough for
+function subText(c,av,m){
+  const here=thisMonth(),today=iso(new Date());if(m<here||!(meta.subs||[]).some(x=>x.cat===c.id))return '';
+  const parts=subParts(c.id,m),coming=parts.flatMap(p=>p.due.filter(d=>d>=today).map(d=>({d,name:p.x.name,amt:p.x.amt}))).sort((a,b)=>a.d.localeCompare(b.d));
+  let need=0;
+  for(const [i,t] of coming.entries()){need+=t.amt;if(coming[i+1]?.d!==t.d&&need>av)return hidden?'••••••':'Needs '+money(need-av)+' by '+shortDay(t.d)}
+  const later=coming.length||m>here?coming:parts.map(p=>({d:nextDue(p.x,p.next>today?p.next:today),name:p.x.name,amt:p.x.amt})).sort((a,b)=>a.d.localeCompare(b.d));
+  if(!later.length)return '';
+  const next=later.filter(t=>t.d===later[0].d),names=[...new Set(next.map(t=>t.name))];
+  return hidden?'••••••':'Next: '+(names.length>2?names.length+' payments':names.join(' and '))+' '+money(sum(next.map(t=>t.amt)))+', '+shortDay(later[0].d);
+}
+function subSheet(c){
+  const show=v=>hidden?'••••••':money(v),parts=subParts(c.id,month),name=new Date(month+'-15').toLocaleDateString(undefined,{month:'long'}),mon=new Date(month+'-15').toLocaleDateString(undefined,{month:'short'});
+  const days=l=>mon+' '+l.map(d=>Number(d.slice(8))).join(', ');
+  const note=p=>p.x.every==='y'?show(p.x.amt)+' a year, due '+new Date(nextDue(p.x,p.next)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):[p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',p.due.length?(p.paid.length?'coming ':'')+days(p.due):''].filter(Boolean).join(', ')||(nextDue(p.x,p.next).slice(0,7)>month?'Next '+shortDay(nextDue(p.x,p.next)):'Nothing this month');
+  const line=(a,b,v)=>h('div',{className:'subrow'},h('span',{},a,b?h('small',{},b):''),h('b',{},show(v)));
+  budgetSheet(c.name,h('div',{className:'card subs'},...parts.map(p=>line(p.x.name,note(p),Math.round(p.total))),h('div',{className:'subrow'},h('b',{},name+' total'),h('b',{},show(subsIn(c.id,month))))));
 }
 function targetOf(c,m){
   if(bySubs(c))return subsIn(c.id,m);
@@ -903,8 +931,40 @@ const payOf=c=>bySubs(c)?0:c.every==='d'&&c.goal?c.goal.amt:c.every==='w'||c.eve
 const halfOf=c=>Math.ceil(payOf(c)/2);
 function payText(c,av){
   const pay=payOf(c);if(!c.count||!(pay>0))return '';
-  const n=Math.floor(av/pay);
+  const n=c.half?Math.floor(av*2/pay)/2:Math.floor(av/pay);
   return hidden?'••••••':n<1?'Needs '+money(pay-av):n+(n===1?' payment':' payments')+' ready';
+}
+// payday: bills that get half from each paycheck. meta.halves remembers which paychecks each bill has already had its half from
+const payCount=(c,av)=>Math.max(0,Math.floor(av*2/payOf(c))/2);
+const halfBills=()=>meta.cats.filter(c=>c.count&&c.half&&!c.arch&&!payLine(c)&&payOf(c)>0);
+function paydays(){
+  const total=sum(halfBills().map(halfOf)),today=iso(new Date()),since=iso(new Date(Date.now()-10*864e5));
+  return !total?[]:all().filter(t=>t.amt>0&&!t.xfer&&!t.cat&&t.date>=since&&t.date<=today&&t.payee!=='Starting balance'&&!outside(meta.accounts.find(a=>a.id===t.acct))&&(t.split||t.payee==='Paycheck'||t.amt>=total)).map(t=>t.id);
+}
+function halvesDue(){if(month!==thisMonth())return [];const p=paydays();return !p.length?[]:halfBills().filter(c=>p.some(id=>!(meta.halves?.[c.id]||[]).includes(id)))}
+function gaveHalf(cats,fn){
+  const was=meta.halves||{},p=paydays(),n=(meta.undo||[]).at(-1);fn?.();
+  meta.halves={...was,...Object.fromEntries(cats.map(c=>[c.id,p]))};
+  const last=(meta.undo||[]).at(-1);if(fn&&last&&last!==n)last.half=[was,meta.halves];
+  save('meta');
+}
+function halfSheet(){
+  const list=halvesDue();if(!list.length)return render();
+  const show=v=>hidden?'••••••':money(v),free=ready(),on=new Set();let left=free;
+  list.forEach(c=>{if(halfOf(c)<=left){on.add(c);left-=halfOf(c)}});
+  const why=h('p',{className:'err',role:'status'}),go=btn('',()=>{
+    const cats=list.filter(c=>on.has(c));
+    gaveHalf(list,()=>record('Half payments',()=>cats.forEach(c=>assign(c.id,assigned(c.id,month)+halfOf(c)))));
+    closePicker();render();
+  },'go');
+  const tell=()=>{const t=sum([...on].map(halfOf)),over=t>free;go.textContent='Add '+show(t);go.disabled=!t||over;why.textContent=over?'That’s '+show(t-free)+' more than you have ready to assign.':''};
+  const rows=list.map(c=>{
+    const av=available(c.id,month),b=btn('',()=>{on.has(c)?on.delete(c):on.add(c);paint();tell()},'halfrow'),ck=h('span',{className:'ck',ariaHidden:'true'});
+    const paint=()=>{b.ariaChecked=String(on.has(c));ck.textContent=on.has(c)?'✓':''};
+    b.append(ck,h('span',{className:'nm'},c.name,hidden?'':h('small',{},payCount(c,av)+' → '+payCount(c,av+halfOf(c))+(payCount(c,av+halfOf(c))===1?' payment':' payments'))),h('b',{},show(halfOf(c))));
+    b.setAttribute('role','checkbox');paint();return b;
+  });
+  tell();budgetSheet('Add half payments',h('div',{className:'card halves'},...rows),why,go,btn('Not this paycheck',()=>{gaveHalf(list);closePicker();render()},'rm plainb'));
 }
 const toneOf=(c,m)=>{const av=available(c.id,m);return av<0?'over':targetOf(c,m)>assigned(c.id,m)?'under':av>0?'ok':'zero'};
 const freePill=()=>{const v=ready();return h('span',{className:'pill '+(v<0?'over':v>0?'ok':'zero')},hidden?'••••••':money(v))};
@@ -1509,13 +1569,12 @@ const HELP=[
     'Pick how often: weekly, biweekly, monthly or **By a date**.',
     'With **By a date**, enter the total and when you need it. The app works out how much to save each month.',
     'When you have money to assign, open **☰ > Fill targets** and the app fills them for you, from the top down.'],
-    ['Fill targets stops when Ready to assign runs out.','To see how many payments a bill has saved, open **☰ > Organize categories**, tap its name and turn on **Count payments**.','If you put in half from each paycheck, turn on **Half each paycheck** too. Then tap the category on the Budget tab, tap **Add half a payment** and tap **Done**.'],'Go to Targets',helpGo('Targets')],
+    ['Fill targets stops when Ready to assign runs out.','To see how many payments a bill has saved, open **☰ > Organize categories**, tap its name and turn on **Count payments**.','If you put in half from each paycheck, turn on **Half each paycheck** too. Then tap the category on the Budget tab, tap **Add half a payment** and tap **Done**.','After you add a paycheck, an **Add half payments** button shows on the Budget tab. It does all of those bills at once.'],'Go to Targets',helpGo('Targets')],
   ['subs','History','Track subscriptions','Get reminded on the day they’re due',[
-    'You need a category with “Subscription” in its name. You can add one in **☰ > Organize categories**.',
-    'Add the payment with **+ Transaction** and pick that category.',
-    'Set **Repeats** to weekly, biweekly, monthly or yearly, then save it.',
+    'Go to **Targets**, scroll down and tap **+ Add subscription**.',
+    'Enter the name, the amount, how often it repeats and the next payment date. Your account doesn’t change until you pay it.',
     'On the day it’s due, it shows at the top of your Budget tab. Tap **Add** to record it.'],
-    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split over 12 months.','To stop tracking one, go to **Targets** and tap **Remove** next to it.'],'Go to Targets',helpGo('Targets')]]],
+    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','Under the category’s name on your Budget tab, you’ll see the next payment, or what’s missing for it. To see the whole month, tap the category and then **See payments**.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split up so the money is ready by the date they’re due.','Just paid one? You can also add it with **+ Transaction**. Pick your subscriptions category and set **Repeats**.','To stop tracking one, go to **Targets** and tap **Remove** next to it.'],'Go to Targets',helpGo('Targets')]]],
 ['Cards, loans and investments',[
   ['cards','card','Use a credit card','See what’s set aside to pay it',[
     'When you buy something, add it with the card as the account and pick the category for what you bought.',
@@ -1605,7 +1664,7 @@ function budget(){
     list.forEach(c=>{
       const av=available(c.id,month),short=targetOf(c,month)-assigned(c.id,month),open=pad_?.id===c.id;
       const tone=av<0?'over':short>0?'under':av>0?'ok':'zero';
-      block.append(tap(h('tr',{className:(open?'cat sel':'cat')+(c===list.at(-1)?' end':''),ariaExpanded:String(open)},h('td',{},c.name,(t=>t?h('small',{className:'pays'},t):'')(payText(c,av))),open?padCell():h('td',{},show(assigned(c.id,month))),
+      block.append(tap(h('tr',{className:(open?'cat sel':'cat')+(c===list.at(-1)?' end':''),ariaExpanded:String(open)},h('td',{},c.name,(t=>t?h('small',{className:'pays'},t):'')(subText(c,av,month)||payText(c,av))),open?padCell():h('td',{},show(assigned(c.id,month))),
         h('td',{},h('span',{className:'pill '+tone},show(av)))),()=>{if(open){closePad(true);render()}else openPad(c,!editPreset&&preset.has(c.id))}));
     });
   });
@@ -1640,13 +1699,17 @@ function budget(){
     look,seeAs,editPay,
     ...(col||sampling?[]:[budgets.length?item('Stack','Switch budget',()=>{render();budgetList()},'Open now: '+budgetName()):'',item('NewDoc','New budget',()=>{render();startSetup(true)},'Your current budget is kept')]),
     item('Help','How to use',()=>openHelp(''),'A guide to every feature'));
+  const halfBar=()=>{
+    const list=pad_?[]:halvesDue();if(!list.length||free<Math.min(...list.map(halfOf)))return '';
+    const b=btn('',()=>halfSheet(),'halfbar');b.append(h('span',{},'Add half payments'),h('span',{},show(sum(list.map(halfOf)))));return b;
+  };
   const banner=!free?'':h('div',{className:'banner '+(free<0?'over':'ok')},h('b',{},show(free)),h('span',{},'Ready to assign'));
   const stepBtn=(label,from,to,sign)=>Object.assign(btn(label,()=>{closePad(false);step(from,to,sign)}),{disabled:!(meta[from]||[]).length});
   const tools=h('div',{className:'tools'},iconText(stepBtn('Undo','undo','redo',-1),'Undo'),iconText(btn('Move money',()=>{closePad(true);render();startMove()}),'Swap'),iconText(stepBtn('Redo','redo','undo',1),'Redo',true));
   return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),monthBtn,Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
     menuOpen?h('div',{className:'mscrim',onclick:()=>{menuOpen=false;render()}}):'',
     panel&&h('div',{className:'menuat'},panel),
-    h('div',{className:hidden?'hide':''},banner,reminder(),tools,
+    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':dueCard(show),halfBar(),
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
       const names=[...new Set(plan.map(p=>catOf(p.id).name))];
@@ -1705,7 +1768,7 @@ function closePad(keep){
   const k=pad_;if(!k)return;
   if(keep)padSolve();
   pad_=null;shown=null;arm=null;
-  if(keep&&!k.fixed&&meta.cats.some(c=>c.id===k.id)&&k.cur!==assigned(k.id,month))record('Typed in',()=>assign(k.id,k.cur));
+  if(keep&&!k.fixed&&meta.cats.some(c=>c.id===k.id)&&k.cur!==assigned(k.id,month)){const put_=()=>record('Typed in',()=>assign(k.id,k.cur));k.half?gaveHalf([catOf(k.id)],put_):put_()}
 }
 function padPress(key){
   const k=pad_;if(!k)return;
@@ -1736,7 +1799,7 @@ function padView(){
         if(arm!==c.id){arm=c.id;return render()}
         closePad(false);deleteCat(c);render();
       },stuck?'no':arm===c.id?'sure':'')),
-    c.count&&c.half&&payOf(c)>0&&!k.fixed?btn(hidden?'Add half a payment':'Add half a payment: '+money(halfOf(c)),()=>{padSolve();k.cur+=halfOf(c);k.fresh=true;k.typed=true;const cell=document.querySelector('.typing');if(cell)cell.replaceWith(padCell())},'halfb'):'',
+    (meta.subs||[]).some(x=>x.cat===c.id)?btn('See payments',()=>{closePad(true);render();subSheet(c)},'halfb'):c.count&&c.half&&payOf(c)>0&&!k.fixed?btn(hidden?'Add half a payment':'Add half a payment: '+money(halfOf(c)),()=>{padSolve();k.half=true;k.cur+=halfOf(c);k.fresh=true;k.typed=true;const cell=document.querySelector('.typing');if(cell)cell.replaceWith(padCell())},'halfb'):'',
     h('p',{className:'padmsg',role:'status'},k.msg),
     h('div',{className:k.fixed?'keys off':'keys'},key('7','7'),key('8','8'),key('9','9'),key('−','−','op'),key('4','4'),key('5','5'),key('6','6'),key('+','+','op'),key('1','1'),key('2','2'),key('3','3'),key('=','=','op'),key('clear','Clear'),key('0','0'),key('back','Back','op'),key('done','done','fin')));
 }
@@ -1769,6 +1832,7 @@ function payees(dir){
   all().filter(t=>t.payee&&!t.xfer&&!t.mkt&&!t.split&&!t.id.startsWith('start-')&&(t.amt<0)===(dir===-1)).sort((a,b)=>b.date.localeCompare(a.date)).forEach(t=>{
     const k=t.payee.toLowerCase(),x=seen.get(k);if(x)x.n++;else seen.set(k,{name:t.payee,n:1,cat:t.cat?(meta.cats.some(c=>c.id===t.cat&&!c.arch)?t.cat:null):dir===-1?(isTrack(t.acct)?null:'_rta'):''});
   });
+  if(dir===-1)(meta.subs||[]).forEach(x=>{const k=x.name.toLowerCase();if(!seen.has(k)&&meta.cats.some(c=>c.id===x.cat&&!c.arch))seen.set(k,{name:x.name,n:0,cat:x.cat})});
   return [...seen.values()];
 }
 function matchPayees(text,dir){
@@ -1812,7 +1876,41 @@ function nextDue({date,every,day:keep},from=iso(new Date())){
     if(iso(due)>=from)return iso(due);
   }
 }
-const subAcct=x=>{const t=all().filter(t=>t.amt<0&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())&&meta.accounts.some(a=>a.id===t.acct)).sort((a,b)=>b.date.localeCompare(a.date))[0];return t?.acct||(meta.accounts.find(a=>!outside(a))||meta.accounts[0]).id};
+const subAcct=x=>{const t=all().filter(t=>t.amt<0&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())&&meta.accounts.some(a=>a.id===t.acct)).sort((a,b)=>b.date.localeCompare(a.date))[0];return t?.acct||(meta.accounts.find(a=>a.id===x.acct)||meta.accounts.find(a=>!outside(a))||meta.accounts[0]).id};
+// adds a subscription before it has been paid. It's kept as if it was last paid one turn earlier, so the first payment lands on the date picked
+function newSub(){
+  const show=v=>hidden?'••••••':money(v),today=iso(new Date()),here=today.slice(0,7),cats=meta.cats.filter(c=>isSub(c.id)&&!c.arch&&!c.card),from=meta.accounts.filter(a=>!outside(a));
+  const name=h('input',{placeholder:'Who charges you?',autocomplete:'off'}),amt=h('input',{inputMode:'decimal',placeholder:'$0.00',autocomplete:'off'}),every=select(EVERY.slice(1),'m','Repeats'),date=h('input',{type:'date',min:today,ariaLabel:'Next payment'});
+  const cat=select(cats.map(c=>[c.id,c.name]),cats[0]?.id,'Category'),acct=select(from.map(a=>[a.id,a.name]),(from.includes(mainAcct())?mainAcct():from[0])?.id,'Paid from');
+  const err=h('p',{className:'err',role:'status'}),info=h('p',{className:'why',style:'margin:0 0 .8rem'});
+  const read=()=>{
+    const x={name:name.value.trim(),amt:Math.max(0,cents(amt.value)),every:every.value};
+    if(date.value){
+      const [y,m,d]=date.value.split('-').map(Number),back=x.every==='y'?12:1;
+      x.day=d;x.date=iso(x.every==='w'||x.every==='b'?new Date(y,m-1,d-(x.every==='w'?7:14)):new Date(y,m-1-back,Math.min(d,new Date(y,m-back,0).getDate())));
+      // late in the month, saving starts with the next one
+      if(x.every==='y'){x.first=date.value;x.start=Number(today.slice(8))>20&&date.value.slice(0,7)>here?addMonths(here,1):here}
+    }
+    return x;
+  };
+  const tell=()=>{const x=read();info.textContent=x.every==='y'&&x.first&&x.amt?'Sets aside '+show(yearShare(x,x.start))+' a month, starting in '+new Date(x.start+'-15').toLocaleDateString(undefined,{month:'long'})+'.':cats.length?'':'This adds a Subscriptions category to your budget.'};
+  amt.addEventListener('input',()=>setTimeout(tell));every.onchange=date.onchange=date.oninput=tell;
+  const done=()=>{
+    const x=read();
+    if(!x.name)return err.textContent='Enter a name.';
+    if(!x.amt)return err.textContent='Enter an amount.';
+    if(!x.date)return err.textContent='Pick the next payment date.';
+    if(date.value<today)return err.textContent='Pick today or a later date.';
+    if((meta.subs||[]).some(y=>y.name.toLowerCase()===x.name.toLowerCase()))return err.textContent='You already have one called '+x.name+'.';
+    let id=cat.value;
+    if(!cats.length){id=uid();const g=groupNames();meta.cats.push({id,group:g.includes('Bills')?'Bills':g.at(-1)||'Bills',name:'Subscriptions',target:0})}
+    meta.subs=[...(meta.subs||[]),{id:uid(),cat:id,...x,...(from.length?{acct:acct.value||from[0].id}:{})}];
+    subTarget(id);closePicker();cats.length?(save('meta'),render()):tidy();brief('Added '+x.name+'.');
+  };
+  const field=(label,node)=>h('label',{},label,node);
+  [name,amt,date].forEach(n=>n.addEventListener('input',()=>{err.textContent=''}));
+  budgetSheet('Add subscription',field('Name',name),field('Amount',amt),field('Repeats',every),field('Next payment',date),from.length>1?field('Paid from',acct):'',cats.length>1?field('Category',cat):'',info,err,btn('Add',done,'go'));$('picker').enter_=done;tell();
+}
 // subscriptions due today that haven't been added yet
 function dueToday(){
   const today=iso(new Date());
@@ -2478,9 +2576,11 @@ function targets(){
         return [amt,how,fromSubs?h('small',{style:'flex-basis:100%'},'Your subscriptions this month'):every==='m'?'':h('small',{style:'flex-basis:100%'},'About '+show(c.target)+' a month')]})(),full(c)))));
   });
   const subs=(meta.subs||[]).filter(x=>cats.some(c=>c.id===x.cat));
-  if(subs.length)out.push(h('h3',{},'Subscriptions'),h('div',{className:'card'},...subs.map(x=>h('div',{className:'row'},
+  out.push(h('h3',{},'Subscriptions'));
+  if(subs.length)out.push(h('div',{className:'card'},...subs.map(x=>h('div',{className:'row'},
     h('span',{style:'flex:1;min-width:0'},x.name,h('small',{style:'display:block'},show(x.amt)+', '+EVERY.find(e=>e[0]===x.every)[1].toLowerCase()+', next '+new Date(nextDue(x)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))),
     btn(arm===x.id?'Sure?':'Remove',()=>{if(arm!==x.id){arm=x.id;return render()}meta.subs=meta.subs.filter(y=>y!==x);subTarget(x.cat);save('meta');render()})))));
+  out.push(btn('+ Add subscription',newSub,'addsub'));
   if(!cats.length)out.push(h('p',{},'Add a category on the Budget tab first.'));
   return hidden?[h('div',{className:'hide'},...out)]:out;
 }
