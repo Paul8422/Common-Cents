@@ -708,6 +708,7 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .halves{margin-bottom:.5rem}.halfrow{display:flex;align-items:center;gap:.8rem;width:100%;min-height:60px;padding:.4rem 0;border:0;border-bottom:1px solid var(--rowline);border-radius:0;background:none;color:var(--ink);text-align:left;font-weight:400;font-size:1rem}.halfrow:last-child{border:0}.halfrow .nm{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3}.halfrow small{display:block;color:var(--mute);font-size:.86rem}.halfrow .ck{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:.85rem;font-weight:800}.halfrow[aria-checked=true] .ck{background:var(--accent);border-color:var(--accent);color:var(--bt)}.edit .go:disabled{opacity:.45}
 .subs{margin-bottom:.3rem}.subrow{display:flex;align-items:center;gap:.8rem;min-height:58px;padding:.4rem 0;border-bottom:1px solid var(--rowline)}.subrow:last-child{border:0}.subrow>span{flex:1;min-width:0;line-height:1.3;overflow-wrap:anywhere}.subrow>b:first-child{flex:1}.subrow small{display:block;color:var(--mute);font-size:.86rem}
 .addsub{display:block;width:100%;min-height:50px;margin:.8rem 0;border:0;border-radius:99px;background:var(--btn);color:var(--bt);font-weight:800;font-size:1rem}
+.mv .catbtn .pill{flex:none;margin-left:.6rem;font-size:1rem}
 </style>
 </head>
 <body>
@@ -917,8 +918,10 @@ function subText(c,av,m){
   const next=later.filter(t=>t.d===later[0].d),names=[...new Set(next.map(t=>t.name))];
   return hidden?'••••••':'Next: '+(names.length>2?names.length+' payments':names.join(' and '))+' '+money(sum(next.map(t=>t.amt)))+', '+shortDay(later[0].d);
 }
+// next payment first, and by name when they land on the same day
+const soonest=(list,day,name)=>list.map(v=>[day(v),name(v),v]).sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1])).map(a=>a[2]);
 function subSheet(c){
-  const show=v=>hidden?'••••••':money(v),parts=subParts(c.id,month),name=new Date(month+'-15').toLocaleDateString(undefined,{month:'long'}),mon=new Date(month+'-15').toLocaleDateString(undefined,{month:'short'});
+  const show=v=>hidden?'••••••':money(v),parts=soonest(subParts(c.id,month),p=>p.due[0]||nextDue(p.x,p.next),p=>p.x.name),name=new Date(month+'-15').toLocaleDateString(undefined,{month:'long'}),mon=new Date(month+'-15').toLocaleDateString(undefined,{month:'short'});
   const days=l=>mon+' '+l.map(d=>Number(d.slice(8))).join(', ');
   const note=p=>p.x.every==='y'?show(p.x.amt)+' a year, due '+new Date(nextDue(p.x,p.next)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):[p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',p.due.length?(p.paid.length?'coming ':'')+days(p.due):''].filter(Boolean).join(', ')||(nextDue(p.x,p.next).slice(0,7)>month?'Next '+shortDay(nextDue(p.x,p.next)):'Nothing this month');
   const line=(a,b,v)=>h('div',{className:'subrow'},h('span',{},a,b?h('small',{},b):''),h('b',{},show(v)));
@@ -1006,10 +1009,10 @@ function pickCat({title,value,cats,extra=[],m=month,onPick,pill=catPill,noun='ca
   fill();p.replaceChildren(box);p.hidden=false;box.focus({preventScroll:true});
 }
 // the button that opens the picker; value null means nothing chosen yet
-function catButton({label,value,cats,extra=[],m=month,onPick,before,empty='Select category',pill=catPill,noun}){
+function catButton({label,value,cats,extra=[],m=month,onPick,before,empty='Select category',pill=catPill,noun,amount}){
   const c=cats.find(x=>x.id===value)||catOf(value),x=extra.find(x=>x.id===value),b=btn('',()=>{before?.();pickCat({title:label,value,cats,extra,m,onPick,pill,noun})},'catbtn'+(c||x?'':' none'));
-  b.append(h('span',{},c?c.name:x?x.name:'⊕ '+empty));
-  b.ariaLabel=label+': '+(c?c.name:x?x.name:empty);
+  const has=amount&&(c||x)?(c?pill(c,m):freePill()):'';b.append(h('span',{},c?c.name:x?x.name:'⊕ '+empty),has);
+  b.ariaLabel=label+': '+(c?c.name:x?x.name:empty)+(has?', '+has.textContent:'');
   return b;
 }
 // the same picker for accounts, grouped by type with balances
@@ -1029,7 +1032,7 @@ function startMove(id,amt=0){
   else moving=available(id,month)>0?{from:id,to:null,amt:0}:{from:null,to:id,amt:0};
   drawMove();if(id!=null)pickSide(moving.from===null?'from':'to');
 }
-const sideOpts=side=>{const other=moving[side==='from'?'to':'from'];return {label:side==='from'?'Move from':'Move to',value:moving[side],cats:[...openCats(),...cardCats().filter(c=>side==='to'||available(c.id,month)>0)].filter(c=>c.id!==other),extra:other===''?[]:[RTA],onPick:id=>{moving[side]=id;drawMove()}}};
+const sideOpts=side=>{const other=moving[side==='from'?'to':'from'];return {amount:true,label:side==='from'?'Move from':'Move to',value:moving[side],cats:[...openCats(),...cardCats().filter(c=>side==='to'||available(c.id,month)>0)].filter(c=>c.id!==other),extra:other===''?[]:[RTA],onPick:id=>{moving[side]=id;drawMove()}}};
 function pickSide(side){const o=sideOpts(side);pickCat({...o,title:o.label})}
 function endMove(){moving=null;$('move').hidden=true;$('move').replaceChildren();render()}
 // how much would bring the "To" side back to zero: an overspent category, a card that's short, or an over-assigned month
@@ -1225,8 +1228,7 @@ function takeBack(plan){
 }
 function removeIncome(t){
   const m=t.date.slice(0,7);
-  Object.entries(t.split||{}).forEach(([id,v])=>{markUsed(id);if(meta.assigned[m]){const was=assigned(id,m);meta.assigned[m][id]=Math.max(0,was-v);if(t.logged)logIt(m,id,meta.assigned[m][id]-was,'Paycheck deleted')}});
-  cover();
+  Object.entries(t.split||{}).forEach(([id,v])=>{markUsed(id);if(meta.assigned[m]){const was=assigned(id,m);meta.assigned[m][id]=Math.min(was,Math.max(0,was-v));if(t.logged)logIt(m,id,meta.assigned[m][id]-was,'Paycheck deleted')}});
 }
 // backup: save everything to a file, and restore it
 let backing=false;
@@ -2067,7 +2069,8 @@ let picked=null,sureDel=false;
 function removeTxs(list){
   const before=JSON.parse(JSON.stringify(meta.assigned)),used=new Set(meta.cats.filter(c=>c.used).map(c=>c.id)),copy=JSON.parse(JSON.stringify(list));
   new Set(list.map(drop)).forEach(m=>save('t-'+m));
-  list.filter(x=>x.amt>0&&!x.xfer&&income(x)).forEach(removeIncome);
+  // a split paycheck only takes back what it put in; other income still pulls back whatever it left over-assigned
+  const lost=list.filter(x=>x.amt>0&&!x.xfer&&income(x));lost.forEach(removeIncome);if(lost.length&&!lost.some(x=>x.split))cover();
   const ad={};Object.entries(meta.assigned).forEach(([m,a])=>Object.entries(a).forEach(([id,v])=>{const c=v-(before[m]?.[id]||0);if(c)(ad[m]=ad[m]||{})[id]=c}));
   return {m:month,d:{},u:meta.cats.filter(c=>c.used&&!used.has(c.id)).map(c=>c.id),txs:copy,ad};
 }
@@ -2595,7 +2598,7 @@ function targets(){
           return [how,b,h('small',{style:'flex-basis:100%'},month<c.goal.since?'Starts '+new Date(c.goal.since+'-15').toLocaleDateString(undefined,{month:'long',year:'numeric'}):!g?'That date has passed':t?show(t)+' this month':'Fully saved')]}
         return [amt,how,fromSubs?h('small',{style:'flex-basis:100%'},'Your subscriptions this month'):every==='m'?'':h('small',{style:'flex-basis:100%'},'About '+show(c.target)+' a month')]})(),full(c)))));
   });
-  const subs=(meta.subs||[]).filter(x=>cats.some(c=>c.id===x.cat));
+  const subs=soonest((meta.subs||[]).filter(x=>cats.some(c=>c.id===x.cat)),x=>nextDue(x),x=>x.name);
   out.push(h('h3',{},'Subscriptions'));
   if(subs.length)out.push(h('div',{className:'card'},...subs.map(x=>h('div',{className:'row'},
     h('span',{style:'flex:1;min-width:0'},x.name,h('small',{style:'display:block'},show(x.amt)+', '+EVERY.find(e=>e[0]===x.every)[1].toLowerCase()+', next '+new Date(nextDue(x)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))),
