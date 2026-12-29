@@ -882,10 +882,16 @@ function goalAt(c,m){
 // Yearly ones are spread out. A target typed in by hand is left alone
 const subAvg=id=>Math.round(sum((meta.subs||[]).filter(x=>x.cat===id).map(x=>x.amt*PER[x.every])));
 const bySubs=c=>!c.every&&!c.goal&&(meta.subs||[]).some(x=>x.cat===c.id)&&c.target===subAvg(c.id);
+// when a yearly one's price or date changes, what was already put away for it counts, and the rest is split over the months left
+function replan(old,x,next){
+  const here=thisMonth(),by=old.first?.slice(0,7),planned=by&&by>=here,start=planned&&old.start>here?old.start:here;let had=0;
+  if(old.every==='y'){const from=planned?old.start:addMonths(addMonths(nextDue(old).slice(0,7),-12),1);if(planned)had=old.had||0;for(let m=from;m<start;m=addMonths(m,1))had+=yearShare(old,m)}
+  return {...x,first:next,start:start>next.slice(0,7)?next.slice(0,7):start,had};
+}
 // what a yearly one sets aside in a month: a twelfth, or whatever gets it ready in time when it was added before its first payment
 function yearShare(x,m){
   const by=x.first?.slice(0,7);if(!by||m>by)return Math.ceil(x.amt/12);
-  return m<x.start?0:Math.ceil(x.amt/(monthGap(x.start,by)+1));
+  return m<x.start?0:Math.max(0,Math.ceil((x.amt-(x.had||0))/(monthGap(x.start,by)+1)));
 }
 const dayAfter=d=>{const [y,k,n]=d.split('-').map(Number);return iso(new Date(y,k-1,n+1))};
 // each subscription in a month: what was paid, and the dates still coming
@@ -1574,7 +1580,7 @@ const HELP=[
     'Go to **Targets**, scroll down and tap **+ Add subscription**.',
     'Enter the name, the amount, how often it repeats and the next payment date. Your account doesn’t change until you pay it.',
     'On the day it’s due, it shows at the top of your Budget tab. Tap **Add** to record it.'],
-    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','Under the category’s name on your Budget tab, you’ll see the next payment, or what’s missing for it. To see the whole month, tap the category and then **See payments**.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split up so the money is ready by the date they’re due.','Just paid one? You can also add it with **+ Transaction**. Pick your subscriptions category and set **Repeats**.','To stop tracking one, go to **Targets** and tap **Remove** next to it.'],'Go to Targets',helpGo('Targets')]]],
+    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','Under the category’s name on your Budget tab, you’ll see the next payment, or what’s missing for it. To see the whole month, tap the category and then **See payments**.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split up so the money is ready by the date they’re due.','Just paid one? You can also add it with **+ Transaction**. Pick your subscriptions category and set **Repeats**.','If the price changes, go to **Targets** and tap **Edit** next to it. Payments you already made stay the same. You can remove one there too.'],'Go to Targets',helpGo('Targets')]]],
 ['Cards, loans and investments',[
   ['cards','card','Use a credit card','See what’s set aside to pay it',[
     'When you buy something, add it with the card as the account and pick the category for what you bought.',
@@ -1876,12 +1882,14 @@ function nextDue({date,every,day:keep},from=iso(new Date())){
     if(iso(due)>=from)return iso(due);
   }
 }
-const subAcct=x=>{const t=all().filter(t=>t.amt<0&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())&&meta.accounts.some(a=>a.id===t.acct)).sort((a,b)=>b.date.localeCompare(a.date))[0];return t?.acct||(meta.accounts.find(a=>a.id===x.acct)||meta.accounts.find(a=>!outside(a))||meta.accounts[0]).id};
+const subAcct=x=>{if(x.own&&meta.accounts.some(a=>a.id===x.acct))return x.acct;const t=all().filter(t=>t.amt<0&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())&&meta.accounts.some(a=>a.id===t.acct)).sort((a,b)=>b.date.localeCompare(a.date))[0];return t?.acct||(meta.accounts.find(a=>a.id===x.acct)||meta.accounts.find(a=>!outside(a))||meta.accounts[0]).id};
 // adds a subscription before it has been paid. It's kept as if it was last paid one turn earlier, so the first payment lands on the date picked
-function newSub(){
+// with a subscription, it edits that one instead
+function newSub(old){
+  old=old?.id?old:null;const was=old&&nextDue(old);
   const show=v=>hidden?'••••••':money(v),today=iso(new Date()),here=today.slice(0,7),cats=meta.cats.filter(c=>isSub(c.id)&&!c.arch&&!c.card),from=meta.accounts.filter(a=>!outside(a));
-  const name=h('input',{placeholder:'Who charges you?',autocomplete:'off'}),amt=h('input',{inputMode:'decimal',placeholder:'$0.00',autocomplete:'off'}),every=select(EVERY.slice(1),'m','Repeats'),date=h('input',{type:'date',min:today,ariaLabel:'Next payment'});
-  const cat=select(cats.map(c=>[c.id,c.name]),cats[0]?.id,'Category'),acct=select(from.map(a=>[a.id,a.name]),(from.includes(mainAcct())?mainAcct():from[0])?.id,'Paid from');
+  const name=h('input',{placeholder:'Who charges you?',autocomplete:'off',value:old?.name||''}),amt=h('input',{inputMode:'decimal',placeholder:'$0.00',autocomplete:'off',value:old?(old.amt/100).toFixed(2):'',onfocus:e=>e.target.select()}),every=select(EVERY.slice(1),old?.every||'m','Repeats'),date=h('input',{type:'date',min:today,ariaLabel:'Next payment',value:was||''});
+  const cat=select(cats.map(c=>[c.id,c.name]),cats.some(c=>c.id===old?.cat)?old.cat:cats[0]?.id,'Category'),pays=old&&from.some(a=>a.id===subAcct(old))?subAcct(old):(from.includes(mainAcct())?mainAcct():from[0])?.id,acct=select(from.map(a=>[a.id,a.name]),pays,'Paid from');
   const err=h('p',{className:'err',role:'status'}),info=h('p',{className:'why',style:'margin:0 0 .8rem'});
   const read=()=>{
     const x={name:name.value.trim(),amt:Math.max(0,cents(amt.value)),every:every.value};
@@ -1891,17 +1899,28 @@ function newSub(){
       // late in the month, saving starts with the next one
       if(x.every==='y'){x.first=date.value;x.start=Number(today.slice(8))>20&&date.value.slice(0,7)>here?addMonths(here,1):here}
     }
-    return x;
+    if(!old)return x;
+    if(date.value===was&&x.every===old.every){
+      const {first,start,had,...rest}=old,keep={...rest,name:x.name,amt:x.amt};
+      return x.every!=='y'?keep:x.amt===old.amt?{...old,name:x.name}:replan(old,keep,was);
+    }
+    const y={...old,name:x.name,amt:x.amt,every:x.every,...(x.date?{date:x.date,day:x.day}:{})};delete y.first;delete y.start;delete y.had;
+    return x.every==='y'&&x.first?old.every==='y'?replan(old,y,x.first):{...y,first:x.first,start:x.start}:y;
   };
-  const tell=()=>{const x=read();info.textContent=x.every==='y'&&x.first&&x.amt?'Sets aside '+show(yearShare(x,x.start))+' a month, starting in '+new Date(x.start+'-15').toLocaleDateString(undefined,{month:'long'})+'.':cats.length?'':'This adds a Subscriptions category to your budget.'};
+  const tell=()=>{const x=read();info.textContent=x.every==='y'&&x.first&&x.amt&&date.value>=today?(yearShare(x,x.start)?'Sets aside '+show(yearShare(x,x.start))+' a month, starting in '+new Date(x.start+'-15').toLocaleDateString(undefined,{month:'long'})+'.':'You already have enough put away for this.'):cats.length?'':'This adds a Subscriptions category to your budget.'};
   amt.addEventListener('input',()=>setTimeout(tell));every.onchange=date.onchange=date.oninput=tell;
   const done=()=>{
     const x=read();
     if(!x.name)return err.textContent='Enter a name.';
     if(!x.amt)return err.textContent='Enter an amount.';
-    if(!x.date)return err.textContent='Pick the next payment date.';
+    if(!date.value)return err.textContent='Pick the next payment date.';
     if(date.value<today)return err.textContent='Pick today or a later date.';
-    if((meta.subs||[]).some(y=>y.name.toLowerCase()===x.name.toLowerCase()))return err.textContent='You already have one called '+x.name+'.';
+    if((meta.subs||[]).some(y=>y!==old&&y.name.toLowerCase()===x.name.toLowerCase()))return err.textContent='You already have one called '+x.name+'.';
+    if(old){
+      const id=cats.length>1?cat.value:old.cat;
+      meta.subs=meta.subs.map(y=>y===old?{...x,cat:id,...(from.length>1&&acct.value!==pays?{acct:acct.value,own:true}:{})}:y);
+      subTarget(old.cat);if(id!==old.cat)subTarget(id);closePicker();save('meta');render();return brief('Saved '+x.name+'.');
+    }
     let id=cat.value;
     if(!cats.length){id=uid();const g=groupNames();meta.cats.push({id,group:g.includes('Bills')?'Bills':g.at(-1)||'Bills',name:'Subscriptions',target:0})}
     meta.subs=[...(meta.subs||[]),{id:uid(),cat:id,...x,...(from.length?{acct:acct.value||from[0].id}:{})}];
@@ -1909,7 +1928,8 @@ function newSub(){
   };
   const field=(label,node)=>h('label',{},label,node);
   [name,amt,date].forEach(n=>n.addEventListener('input',()=>{err.textContent=''}));
-  budgetSheet('Add subscription',field('Name',name),field('Amount',amt),field('Repeats',every),field('Next payment',date),from.length>1?field('Paid from',acct):'',cats.length>1?field('Category',cat):'',info,err,btn('Add',done,'go'));$('picker').enter_=done;tell();
+  let sure=false;const rm=!old?'':btn('Remove subscription',()=>{if(!sure){sure=true;rm.textContent='Tap again to remove';return}meta.subs=meta.subs.filter(y=>y!==old);subTarget(old.cat);closePicker();save('meta');render();brief('Removed '+old.name+'.')},'rm');
+  budgetSheet(old?'Edit subscription':'Add subscription',field('Name',name),field('Amount',amt),field('Repeats',every),field('Next payment',date),from.length>1?field('Paid from',acct):'',cats.length>1?field('Category',cat):'',info,err,btn(old?'Save':'Add',done,'go'),rm);$('picker').enter_=done;tell();
 }
 // subscriptions due today that haven't been added yet
 function dueToday(){
@@ -2579,8 +2599,8 @@ function targets(){
   out.push(h('h3',{},'Subscriptions'));
   if(subs.length)out.push(h('div',{className:'card'},...subs.map(x=>h('div',{className:'row'},
     h('span',{style:'flex:1;min-width:0'},x.name,h('small',{style:'display:block'},show(x.amt)+', '+EVERY.find(e=>e[0]===x.every)[1].toLowerCase()+', next '+new Date(nextDue(x)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))),
-    btn(arm===x.id?'Sure?':'Remove',()=>{if(arm!==x.id){arm=x.id;return render()}meta.subs=meta.subs.filter(y=>y!==x);subTarget(x.cat);save('meta');render()})))));
-  out.push(btn('+ Add subscription',newSub,'addsub'));
+    Object.assign(btn('Edit',()=>newSub(x)),{ariaLabel:'Edit '+x.name})))));
+  out.push(btn('+ Add subscription',()=>newSub(),'addsub'));
   if(!cats.length)out.push(h('p',{},'Add a category on the Budget tab first.'));
   return hidden?[h('div',{className:'hide'},...out)]:out;
 }
