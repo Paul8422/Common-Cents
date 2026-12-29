@@ -871,7 +871,24 @@ function goalAt(c,m){
   if(yearly)while(by<m){since=addMonths(by,1);by=addMonths(by,12)}
   return m>by?null:{amt,by,since};
 }
+// a target that comes from subscriptions asks for the payments that really land in that month: the ones already made, plus the ones still coming.
+// Yearly ones are spread out. A target typed in by hand is left alone
+const subAvg=id=>Math.round(sum((meta.subs||[]).filter(x=>x.cat===id).map(x=>x.amt*PER[x.every])));
+const bySubs=c=>!c.every&&!c.goal&&(meta.subs||[]).some(x=>x.cat===c.id)&&c.target===subAvg(c.id);
+function subsIn(id,m){
+  const mine=all().filter(t=>t.cat===id&&t.amt<0);
+  return Math.round(sum(meta.subs.filter(x=>x.cat===id).map(x=>{
+    if(x.every==='y')return x.amt/12;
+    const paid=mine.filter(t=>t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase()),last=paid.reduce((a,t)=>t.date>a?t.date:a,x.date);
+    let total=-sum(paid.filter(t=>t.date.slice(0,7)===m).map(t=>t.amt));
+    const after=d=>{const [y,k,n]=d.split('-').map(Number);return iso(new Date(y,k-1,n+1))};
+    let from=after(last);if(from<m+'-01')from=m+'-01';
+    for(let due=nextDue(x,from);due.slice(0,7)===m;due=nextDue(x,after(due)))total+=x.amt;
+    return total;
+  })));
+}
 function targetOf(c,m){
+  if(bySubs(c))return subsIn(c.id,m);
   if(c.every!=='d'||!c.goal)return c.target||0;
   const g=goalAt(c,m);if(!g)return 0;
   // once it has been fully saved, paying the bill early doesn't ask for it again
@@ -1482,7 +1499,7 @@ const HELP=[
     'Add the payment with **+ Transaction** and pick that category.',
     'Set **Repeats** to weekly, biweekly, monthly or yearly, then save it.',
     'On the day it’s due, it shows at the top of your Budget tab. Tap **Add** to record it.'],
-    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','To stop tracking one, go to **Targets** and tap **Remove** next to it.'],'Go to Targets',helpGo('Targets')]]],
+    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split over 12 months.','To stop tracking one, go to **Targets** and tap **Remove** next to it.'],'Go to Targets',helpGo('Targets')]]],
 ['Cards, loans and investments',[
   ['cards','card','Use a credit card','See what’s set aside to pay it',[
     'When you buy something, add it with the card as the account and pick the category for what you bought.',
@@ -1754,7 +1771,7 @@ const EVERY=[['','Doesn’t repeat'],['w','Weekly'],['b','Biweekly'],['m','Month
 const isSub=id=>{const c=meta.cats.find(x=>x.id===id);return !!c&&/subscription/i.test(c.name+' '+c.group)};
 function subTarget(id){
   const c=meta.cats.find(x=>x.id===id);if(!c)return;
-  c.target=Math.round(sum((meta.subs||[]).filter(x=>x.cat===id).map(x=>x.amt*PER[x.every])));delete c.every;delete c.per;delete c.goal;
+  c.target=subAvg(id);delete c.every;delete c.per;delete c.goal;
 }
 function syncSub(d,oldId){
   meta.subs=meta.subs||[];
@@ -2435,13 +2452,13 @@ function targets(){
   [...new Set(cats.map(c=>c.group))].forEach(g=>{
     out.push(h('h3',{},g),h('div',{className:'card'},...cats.filter(c=>c.group===g).map(c=>h('div',{className:'row'},
       h('span',{style:'flex:1;min-width:0'},c.name,h('div',{className:'neg'},short(c)?'needs '+show(short(c)):'')),
-      ...(()=>{const every=c.every||'m',per=c.every?c.per:c.target;
+      ...(()=>{const every=c.every||'m',fromSubs=bySubs(c),per=c.every?c.per:fromSubs?targetOf(c,month):c.target;
         const amt=h('input',{inputMode:'decimal',ariaLabel:c.name+' target',style:'width:6.5rem;flex:0 1 6.5rem;text-align:right',value:(per/100).toFixed(2),onchange:e=>setTarget(c,Math.max(0,cents(e.target.value)),every)});
         const how=select([['w','Weekly'],['b','Biweekly'],['m','Monthly'],['d','By a date']],every,c.name+' how often');
         how.style.flex='0 0 auto';how.style.width='7.6rem';how.onchange=()=>{if(how.value==='d'){render();return goalSheet(c)}setTarget(c,every==='d'?targetOf(c,month):per,how.value)};
         if(every==='d'&&c.goal){const g=goalAt(c,month),t=targetOf(c,month),by=g?.by||c.goal.by,b=btn('',()=>goalSheet(c),'catbtn goal');b.append(h('span',{},show(c.goal.amt)+' by '+new Date(by+'-15').toLocaleDateString(undefined,{month:'long',year:'numeric'})+(c.goal.yearly?', every year':'')));b.ariaLabel='Edit '+c.name+' target';
           return [how,b,h('small',{style:'flex-basis:100%'},month<c.goal.since?'Starts '+new Date(c.goal.since+'-15').toLocaleDateString(undefined,{month:'long',year:'numeric'}):!g?'That date has passed':t?show(t)+' this month':'Fully saved')]}
-        return [amt,how,every==='m'?'':h('small',{style:'flex-basis:100%'},'About '+show(c.target)+' a month')]})(),full(c)))));
+        return [amt,how,fromSubs?h('small',{style:'flex-basis:100%'},'Your subscriptions this month'):every==='m'?'':h('small',{style:'flex-basis:100%'},'About '+show(c.target)+' a month')]})(),full(c)))));
   });
   const subs=(meta.subs||[]).filter(x=>cats.some(c=>c.id===x.cat));
   if(subs.length)out.push(h('h3',{},'Subscriptions'),h('div',{className:'card'},...subs.map(x=>h('div',{className:'row'},
