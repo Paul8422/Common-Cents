@@ -709,6 +709,7 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .subs{margin-bottom:.3rem}.subrow{display:flex;align-items:center;gap:.8rem;min-height:58px;padding:.4rem 0;border-bottom:1px solid var(--rowline)}.subrow:last-child{border:0}.subrow>span{flex:1;min-width:0;line-height:1.3;overflow-wrap:anywhere}.subrow>b:first-child{flex:1}.subrow small{display:block;color:var(--mute);font-size:.86rem}
 .addsub{display:block;width:100%;min-height:50px;margin:.8rem 0;border:0;border-radius:99px;background:var(--btn);color:var(--bt);font-weight:800;font-size:1rem}
 .mv .catbtn .pill{flex:none;margin-left:.6rem;font-size:1rem}
+.subsum{margin:0 0 .5rem .2rem;color:var(--mute);font-size:.95rem}.subadd,.subin{flex:none!important;min-width:5.6rem;min-height:44px;padding:.3rem .8rem;border-radius:99px;font-weight:800;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}.subadd{border:0;background:var(--sel);color:var(--key)}.subin{color:var(--mute)}.subrow .prog{margin-top:.35rem;max-width:11rem;background:var(--sel)}
 </style>
 </head>
 <body>
@@ -860,7 +861,7 @@ function step(from,to,sign){
     else{const ids=new Set(e.txs.map(t=>t.id)),n=e.n;e=removeTxs(all().filter(t=>ids.has(t.id)));e.n=n;brief('Deleted '+countTx(n)+'.')}
     meta[to]=[...(meta[to]||[]),e];save('meta');return render();
   }
-  month=e.m;const a=meta.assigned[month]=meta.assigned[month]||{};if(e.half)meta.halves=e.half[sign<0?0:1];
+  month=e.m;const a=meta.assigned[month]=meta.assigned[month]||{};if(e.half)meta.halves=e.half[sign<0?0:1];if(e.fill)meta.subFill=e.fill[sign<0?0:1];
   Object.entries(e.d).forEach(([id,v])=>{if(catOf(id)){a[id]=(a[id]||0)+sign*v;logIt(month,id,sign*v,sign<0?'Undo':'Redo')}});
   if(e.cat){
     const here=meta.cats.find(c=>c.id===e.cat.id);
@@ -907,10 +908,41 @@ function subParts(id,m){
 }
 const subsIn=(id,m)=>Math.round(sum(subParts(id,m).map(p=>p.total)));
 const shortDay=d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
+// Money put in for each subscription in a month. meta.subFill keeps what each button added. Anything else in the category's
+// assigned amount goes to the soonest payments, and money taken out comes off the latest ones first
+function fillOf(c,m){
+  const parts=subParts(c.id,m),kept=meta.subFill?.[m]||{},items=[],f={};
+  parts.forEach(p=>{
+    const list=p.x.every==='y'?[{d:p.paid[0]?.date||p.due[0]||'9'+nextDue(p.x,p.next),amt:p.total}]:[...p.paid.map(t=>({d:t.date,amt:-t.amt})),...p.due.map(d=>({d,amt:p.x.amt}))].sort((a,b)=>a.d.localeCompare(b.d));
+    let from=0;p.items=list.filter(i=>i.amt>0).map(i=>{const v={...i,id:p.x.id,from,to:from+i.amt};from=v.to;return v});
+    p.total=from;f[p.x.id]=Math.min(kept[p.x.id]||0,from);items.push(...p.items);
+  });
+  items.sort((a,b)=>a.d.localeCompare(b.d));
+  let pool=assigned(c.id,m)-sum(Object.values(f));
+  if(pool>0)items.forEach(i=>{const v=Math.min(pool,Math.max(0,i.to-Math.max(f[i.id],i.from)));if(f[i.id]>=i.from){f[i.id]+=v;pool-=v}});
+  else [...items].reverse().forEach(i=>{const v=Math.min(-pool,Math.max(0,Math.min(f[i.id],i.to)-i.from));f[i.id]-=v;pool+=v});
+  return {parts,items,f,total:sum(parts.map(p=>p.total)),done:sum(Object.values(f))};
+}
+// what's really there for each yearly one: the category's money, less what was put in for weekly and monthly payments that haven't come out yet
+function yearSaved(c,m){
+  const here=thisMonth(),memo={},at=k=>memo[k]=memo[k]||fillOf(c,k),out={};
+  let pool=available(c.id,m);
+  for(let k=here;k<=m;k=addMonths(k,1)){const w=at(k);w.parts.forEach(p=>{if(p.x.every!=='y')pool-=Math.max(0,w.f[p.x.id]+sum(p.paid.map(t=>t.amt)))})}
+  const list=at(m).parts.filter(p=>p.x.every==='y'&&!p.paid.length).map(p=>{
+    const x=p.x,due=nextDue(x,p.next),by=due.slice(0,7),plan=x.first&&by<=x.first.slice(0,7);let want=plan?x.had||0:0;
+    for(let k=plan?x.start:addMonths(by,-11);k<=m;k=addMonths(k,1))want+=at(k).f[x.id]||0;
+    return {x,due,want:Math.min(x.amt,want)};
+  }).sort((a,b)=>a.due.localeCompare(b.due));
+  pool=Math.max(0,pool);
+  list.forEach(l=>{l.held=l.saved=Math.min(pool,l.want);pool-=l.saved});
+  list.forEach(l=>{const v=Math.min(pool,l.x.amt-l.saved);l.saved+=v;pool-=v;out[l.x.id]=l});
+  return out;
+}
 // the line under the name: the next payment, or the first one there isn't enough for
 function subText(c,av,m){
   const here=thisMonth(),today=iso(new Date());if(m<here||!(meta.subs||[]).some(x=>x.cat===c.id))return '';
   const parts=subParts(c.id,m),coming=parts.flatMap(p=>p.due.filter(d=>d>=today).map(d=>({d,name:p.x.name,amt:p.x.amt}))).sort((a,b)=>a.d.localeCompare(b.d));
+  if(parts.some(p=>p.x.every==='y'))av-=sum(Object.values(yearSaved(c,m)).filter(l=>l.due.slice(0,7)!==m).map(l=>l.held));
   let need=0;
   for(const [i,t] of coming.entries()){need+=t.amt;if(coming[i+1]?.d!==t.d&&need>av)return hidden?'••••••':'Needs '+money(need-av)+' by '+shortDay(t.d)}
   const later=coming.length||m>here?coming:parts.map(p=>({d:nextDue(p.x,p.next>today?p.next:today),name:p.x.name,amt:p.x.amt})).sort((a,b)=>a.d.localeCompare(b.d));
@@ -920,12 +952,39 @@ function subText(c,av,m){
 }
 // next payment first, and by name when they land on the same day
 const soonest=(list,day,name)=>list.map(v=>[day(v),name(v),v]).sort((a,b)=>a[0].localeCompare(b[0])||a[1].localeCompare(b[1])).map(a=>a[2]);
-function subSheet(c){
-  const show=v=>hidden?'••••••':money(v),parts=soonest(subParts(c.id,month),p=>p.due[0]||nextDue(p.x,p.next),p=>p.x.name),name=new Date(month+'-15').toLocaleDateString(undefined,{month:'long'}),mon=new Date(month+'-15').toLocaleDateString(undefined,{month:'short'});
-  const days=l=>mon+' '+l.map(d=>Number(d.slice(8))).join(', ');
-  const note=p=>p.x.every==='y'?show(p.x.amt)+' a year, due '+new Date(nextDue(p.x,p.next)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):[p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',p.due.length?(p.paid.length?'coming ':'')+days(p.due):''].filter(Boolean).join(', ')||(nextDue(p.x,p.next).slice(0,7)>month?'Next '+shortDay(nextDue(p.x,p.next)):'Nothing this month');
-  const line=(a,b,v)=>h('div',{className:'subrow'},h('span',{},a,b?h('small',{},b):''),h('b',{},show(v)));
-  budgetSheet(c.name,h('div',{className:'card subs'},...parts.map(p=>line(p.x.name,note(p),Math.round(p.total))),h('div',{className:'subrow'},h('b',{},name+' total'),h('b',{},show(subsIn(c.id,month))))));
+function subSheet(c,msg=''){
+  const show=v=>hidden?'••••••':money(v),old=month<thisMonth(),w=fillOf(c,month),saved=old?{}:yearSaved(c,month),free=ready(),rest=w.total-w.done;
+  const parts=soonest(w.parts,p=>p.due[0]||nextDue(p.x,p.next),p=>p.x.name),name=new Date(month+'-15').toLocaleDateString(undefined,{month:'long'}),mon=new Date(month+'-15').toLocaleDateString(undefined,{month:'short'});
+  const days=l=>mon+' '+l.map(d=>Number(d.slice(8))).join(', '),full=d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',...(d.slice(0,4)===month.slice(0,4)?{}:{year:'numeric'})});
+  const again=t=>{const top=$('picker').querySelector('.in')?.scrollTop||0;render();subSheet(c,t);const p=$('picker');p.style.animation=p.firstChild.style.animation='none';p.querySelector('.in').scrollTop=top};
+  // f is what each one has after this, so the money stays with the one that was tapped
+  const put_=(v,f)=>{
+    const n=(meta.undo||[]).at(-1),was=meta.subFill||{};
+    record('Subscriptions',()=>assign(c.id,assigned(c.id,month)+v));
+    const keep=Object.fromEntries(Object.entries(was).filter(([m])=>m>=addMonths(thisMonth(),-13)));
+    meta.subFill={...keep,[month]:f||fillOf(c,month).f};
+    const last=(meta.undo||[]).at(-1);if(last&&last!==n)last.fill=[was,meta.subFill];
+    save('meta');again('');
+  };
+  const note=p=>{
+    const paid=p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',y=saved[p.x.id],k=p.items.filter(i=>w.f[p.x.id]>=i.to).length,n=p.items.length,due=nextDue(p.x,p.next);
+    if(p.x.every==='y')return y?show(y.saved)+' of '+show(p.x.amt)+' saved, due '+full(y.due):old?show(p.x.amt)+' a year'+(paid?', '+paid.toLowerCase().replace(/^paid (.)/,(_,a)=>'paid '+a.toUpperCase()):''):paid+'. Next due '+full(due);
+    if(!n)return due.slice(0,7)>month?'Next '+full(due):'Nothing this month';
+    if(old||n===1)return [paid,p.due.length?(paid?'coming ':'')+days(p.due):''].filter(Boolean).join(', ');
+    return k===n?'All '+n+' in'+(paid?', p'+paid.slice(1):''):(k?k+' of '+n+' in, next':'Next')+' to fill: '+shortDay(p.items[k].d);
+  };
+  const row=p=>{
+    const id=p.x.id,next=p.items.find(i=>w.f[id]<i.to),y=saved[id],text=h('span',{},p.x.name,h('small',{},note(p)),y?h('div',{className:'prog',ariaHidden:'true'},h('i',{style:'width:'+(hidden?0:Math.min(100,Math.round(y.saved/p.x.amt*100)))+'%'})):'');
+    if(old||!p.total)return h('div',{className:'subrow'},text,p.total||old?h('b',{},show(p.total)):'');
+    if(!next)return h('div',{className:'subrow'},text,h('span',{className:'subin',ariaLabel:show(p.total)+' is in'},'✓ '+show(p.total)));
+    const v=next.to-w.f[id],b=btn('+ '+show(v),()=>v>free?again(free>0?'You only have '+show(free)+' ready to assign.':'There’s nothing ready to assign right now.'):put_(v,{...w.f,[id]:next.to}),'subadd');
+    b.ariaLabel='Add '+show(v)+' for '+p.x.name;return h('div',{className:'subrow'},text,b);
+  };
+  budgetSheet(c.name,
+    old?'':h('p',{className:'subsum'},name+': '+show(w.done)+' of '+show(w.total)+' put in'),
+    h('div',{className:'card subs'},...parts.map(row),old?h('div',{className:'subrow'},h('b',{},name+' total'),h('b',{},show(w.total))):''),
+    old?'':h('p',{className:'err',role:'status'},msg),
+    old||rest<=0||free<=0?'':btn(free<rest?'Add what’s ready, '+show(free):'Add the rest, '+show(rest),()=>put_(Math.min(free,rest)),'go'));
 }
 function targetOf(c,m){
   if(bySubs(c))return subsIn(c.id,m);
@@ -1582,7 +1641,7 @@ const HELP=[
     'Go to **Targets**, scroll down and tap **+ Add subscription**.',
     'Enter the name, the amount, how often it repeats and the next payment date. Your account doesn’t change until you pay it.',
     'On the day it’s due, it shows at the top of your Budget tab. Tap **Add** to record it.'],
-    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','Under the category’s name on your Budget tab, you’ll see the next payment, or what’s missing for it. To see the whole month, tap the category and then **See payments**.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split up so the money is ready by the date they’re due.','Just paid one? You can also add it with **+ Transaction**. Pick your subscriptions category and set **Repeats**.','If the price changes, go to **Targets** and tap **Edit** next to it. Payments you already made stay the same. You can remove one there too.'],'Go to Targets',helpGo('Targets')]]],
+    ['The app doesn’t send phone notifications. You’ll see it when you open the app.','Under the category’s name on your Budget tab, you’ll see the next payment, or what’s missing for it. To see the whole month, tap the category and then **See payments**.','In **See payments**, each one has a button that puts in one payment from Ready to assign. Yearly ones show how much is saved so far.','The target for this category is set for you. It adds up the payments due each month, so it can change from month to month. Yearly ones are split up so the money is ready by the date they’re due.','Just paid one? You can also add it with **+ Transaction**. Pick your subscriptions category and set **Repeats**.','If the price changes, go to **Targets** and tap **Edit** next to it. Payments you already made stay the same. You can remove one there too.'],'Go to Targets',helpGo('Targets')]]],
 ['Cards, loans and investments',[
   ['cards','card','Use a credit card','See what’s set aside to pay it',[
     'When you buy something, add it with the card as the account and pick the category for what you bought.',
