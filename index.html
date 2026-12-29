@@ -701,6 +701,9 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .top .month{width:auto;height:44px;padding:0 .4rem;gap:.1rem;border:0;border-radius:99px;background:none;box-shadow:none;color:var(--ink);font-size:min(1.2rem,5vw);font-weight:800;justify-self:center;max-width:100%}.top .month:active{background:var(--glass)}
 .yr{display:flex;align-items:center;justify-content:space-between;margin:.2rem 0 .7rem}.yr b{font-size:1.35rem;font-weight:800}.yr button{width:48px;height:48px;display:grid;place-items:center;padding:0;border:1px solid var(--edge);border-radius:50%;background:var(--card)}
 .mos{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-bottom:.9rem}.mos button{min-height:54px;border:2px solid transparent;border-radius:18px;background:var(--card);color:var(--ink);font-size:1.05rem;font-weight:700}.mos .now{border-color:var(--key)}.mos .on{background:var(--btn);color:var(--bt)}
+.plan .cat .pays{display:block;color:var(--mute);font-size:.86rem;font-weight:400;line-height:1.35;margin-top:.1rem}
+:root:has(.halfb){--padh:calc(25rem + env(safe-area-inset-bottom,0px))}
+.halfb{width:100%;min-height:46px;margin:.45rem 0 0;border:1px solid var(--edge);border-radius:99px;background:var(--sel);color:var(--ink);font-weight:800;font-size:1rem}.bill{margin:0 0 .9rem}.bill .mi[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -895,6 +898,14 @@ function targetOf(c,m){
   for(let k=g.since;k<m;k=addMonths(k,1))if(available(c.id,k)-Math.min(0,activity(c.id,k))>=g.amt)return 0;
   return Math.max(0,Math.ceil((g.amt-available(c.id,addMonths(m,-1)))/(monthGap(m,g.by)+1)));
 }
+// how many payments a bill has saved up. One payment is its target, and half is what goes in from each of two paychecks
+const payOf=c=>bySubs(c)?0:c.every==='d'&&c.goal?c.goal.amt:c.every==='w'||c.every==='b'?c.per||0:c.target||0;
+const halfOf=c=>Math.ceil(payOf(c)/2);
+function payText(c,av){
+  const pay=payOf(c);if(!c.count||!(pay>0))return '';
+  const n=Math.floor(av/pay);
+  return hidden?'••••••':n<1?'Needs '+money(pay-av):n+(n===1?' payment':' payments')+' ready';
+}
 const toneOf=(c,m)=>{const av=available(c.id,m);return av<0?'over':targetOf(c,m)>assigned(c.id,m)?'under':av>0?'ok':'zero'};
 const freePill=()=>{const v=ready();return h('span',{className:'pill '+(v<0?'over':v>0?'ok':'zero')},hidden?'••••••':money(v))};
 const cardPill=c=>{const s=cardState().get(c.card);return h('span',{className:'pill '+(s.short?'under':s.set>0?'ok':'zero')},hidden?'••••••':money(s.set))};
@@ -1039,6 +1050,11 @@ function orgEdit({cat,group,into}){
   const field=(label,node)=>h('label',{},label,node),text=(v,ph)=>h('input',{value:v||'',placeholder:ph||'',autocomplete:'off'});
   const gname=text(group,'Group name'),name=text(cat?.name,'Category name'),pick=select([...names.map(g=>[g,g]),[NEW,'New group…']],cat?cat.group:into,'Group');
   const newG=text('','Group name'),newBox=field('New group name',newG);newBox.hidden=true;pick.onchange=()=>{newBox.hidden=pick.value!==NEW;if(!newBox.hidden)newG.focus()};
+  // counting payments, for bills
+  let count=!!cat?.count,half=!!cat?.half;const pay=cat?payOf(cat):0;
+  const sw=(label,note,get,set)=>{const b=btn('',()=>{set(!get());b.ariaChecked=String(get());hb.hidden=!count},'mi');b.append(h('span',{},label,h('small',{},note)),h('i',{className:'sw'}));b.setAttribute('role','switch');b.ariaChecked=String(get());return b};
+  const hb=sw('Half each paycheck',pay?'Adds a '+money(halfOf(cat||{}))+' button when you tap it':'',()=>half,v=>{half=v});hb.hidden=!count;
+  const bill=!cat||cat.card||bySubs(cat)?'':pay>0?h('div',{className:'card menu flat bill'},sw('Count payments','One payment is your target, '+money(pay),()=>count,v=>{count=v}),hb):h('p',{className:'why'},'To count payments for a bill, give it a target on the Targets tab first.');
   const done=()=>{
     const n=name.value.trim(),isCat=cat||into!=null,g=isCat?(pick.value===NEW?newG.value.trim():pick.value):gname.value.trim();
     if(!g)return err.textContent='Give the group a name.';
@@ -1046,7 +1062,7 @@ function orgEdit({cat,group,into}){
     if((group!=null?g!==group:!isCat)&&names.includes(g))return err.textContent='There’s already a group called '+g+'.';
     pinPay();
     if(group!=null)meta.cats.forEach(c=>{if(c.group===group)c.group=g});
-    else if(cat){cat.name=n;if(cat.group!==g){cat.group=g;meta.cats=[...meta.cats.filter(c=>c!==cat),cat]}}
+    else if(cat){cat.name=n;if(pay>0){if(count)cat.count=true;else delete cat.count;if(count&&half)cat.half=true;else delete cat.half}if(cat.group!==g){cat.group=g;meta.cats=[...meta.cats.filter(c=>c!==cat),cat]}}
     else meta.cats.push({id:uid(),group:g,name:n,target:0});
     closePicker();tidy();
   };
@@ -1054,7 +1070,7 @@ function orgEdit({cat,group,into}){
   const rm=!cat?'':payLine(cat)?h('p',{className:'why'},'This is part of every paycheck, so it can’t be deleted.'):locked(cat)?h('p',{className:'why'},'It has had money in it, so it can be archived but not deleted.'):btn('Delete category',()=>{if(!sure){sure=true;rm.textContent='Tap again to delete';return}closePicker();pinPay();deleteCat(cat);render()},'rm');
   const box=h('div',{className:'pick edit',role:'dialog',ariaModal:'true',ariaLabel:title,tabIndex:-1},
     h('div',{className:'grip'},h('b',{},title),Object.assign(btn('✕',closePicker),{ariaLabel:'Close'})),
-    h('div',{className:'in'},...(group!=null?[field('Name',gname)]:cat||into!=null?[field('Name',name),field('Group',pick),newBox]:[field('Group name',gname),field('First category',name)]),err,btn(cat||group!=null?'Save':'Add',done,'go'),!cat&&group==null||cat&&payLine(cat)?'':btn(cat?'Archive category':'Archive group',()=>{closePicker();archiveSheet(cat?[cat]:meta.cats.filter(c=>c.group===group&&!c.arch),cat?cat.name:group)},'rm plainb'),rm));
+    h('div',{className:'in'},...(group!=null?[field('Name',gname)]:cat||into!=null?[field('Name',name),field('Group',pick),newBox,bill]:[field('Group name',gname),field('First category',name)]),err,btn(cat||group!=null?'Save':'Add',done,'go'),!cat&&group==null||cat&&payLine(cat)?'':btn(cat?'Archive category':'Archive group',()=>{closePicker();archiveSheet(cat?[cat]:meta.cats.filter(c=>c.group===group&&!c.arch),cat?cat.name:group)},'rm plainb'),rm));
   p.onclick=e=>{if(e.target===p)closePicker()};
   p.replaceChildren(box);p.hidden=false;p.enter_=done;
   (cat||group!=null?box:into!=null?name:gname).focus({preventScroll:true});
@@ -1493,7 +1509,7 @@ const HELP=[
     'Pick how often: weekly, biweekly, monthly or **By a date**.',
     'With **By a date**, enter the total and when you need it. The app works out how much to save each month.',
     'When you have money to assign, open **☰ > Fill targets** and the app fills them for you, from the top down.'],
-    ['Fill targets stops when Ready to assign runs out.'],'Go to Targets',helpGo('Targets')],
+    ['Fill targets stops when Ready to assign runs out.','To see how many payments a bill has saved, open **☰ > Organize categories**, tap its name and turn on **Count payments**.','If you put in half from each paycheck, turn on **Half each paycheck** too. Then tap the category on the Budget tab, tap **Add half a payment** and tap **Done**.'],'Go to Targets',helpGo('Targets')],
   ['subs','History','Track subscriptions','Get reminded on the day they’re due',[
     'You need a category with “Subscription” in its name. You can add one in **☰ > Organize categories**.',
     'Add the payment with **+ Transaction** and pick that category.',
@@ -1589,7 +1605,7 @@ function budget(){
     list.forEach(c=>{
       const av=available(c.id,month),short=targetOf(c,month)-assigned(c.id,month),open=pad_?.id===c.id;
       const tone=av<0?'over':short>0?'under':av>0?'ok':'zero';
-      block.append(tap(h('tr',{className:(open?'cat sel':'cat')+(c===list.at(-1)?' end':''),ariaExpanded:String(open)},h('td',{},c.name),open?padCell():h('td',{},show(assigned(c.id,month))),
+      block.append(tap(h('tr',{className:(open?'cat sel':'cat')+(c===list.at(-1)?' end':''),ariaExpanded:String(open)},h('td',{},c.name,(t=>t?h('small',{className:'pays'},t):'')(payText(c,av))),open?padCell():h('td',{},show(assigned(c.id,month))),
         h('td',{},h('span',{className:'pill '+tone},show(av)))),()=>{if(open){closePad(true);render()}else openPad(c,!editPreset&&preset.has(c.id))}));
     });
   });
@@ -1720,6 +1736,7 @@ function padView(){
         if(arm!==c.id){arm=c.id;return render()}
         closePad(false);deleteCat(c);render();
       },stuck?'no':arm===c.id?'sure':'')),
+    c.count&&c.half&&payOf(c)>0&&!k.fixed?btn(hidden?'Add half a payment':'Add half a payment: '+money(halfOf(c)),()=>{padSolve();k.cur+=halfOf(c);k.fresh=true;k.typed=true;const cell=document.querySelector('.typing');if(cell)cell.replaceWith(padCell())},'halfb'):'',
     h('p',{className:'padmsg',role:'status'},k.msg),
     h('div',{className:k.fixed?'keys off':'keys'},key('7','7'),key('8','8'),key('9','9'),key('−','−','op'),key('4','4'),key('5','5'),key('6','6'),key('+','+','op'),key('1','1'),key('2','2'),key('3','3'),key('=','=','op'),key('clear','Clear'),key('0','0'),key('back','Back','op'),key('done','done','fin')));
 }
