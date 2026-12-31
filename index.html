@@ -713,6 +713,7 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .up .ur>button.sk{background:none;color:var(--mute);padding:.3rem .6rem}
 .plh{margin:.7rem 0 .3rem .2rem!important;font-size:1rem}.pick .halves{margin:0;padding-top:.2rem;padding-bottom:.2rem}.pick .halves .halfrow{min-height:52px;padding:.3rem 0}.plrest{display:flex;justify-content:space-between;margin:.9rem .3rem .5rem}.extra{margin:.2rem 0 .3rem .2rem!important}
 .payrow{display:flex;align-items:center;justify-content:space-between;gap:.8rem;width:100%;min-height:60px;margin:.8rem 0;text-align:left;font-weight:400;color:var(--ink)}.payrow small{display:block;color:var(--mute);font-size:.86rem}.payrow b{color:var(--key)}
+.twin{margin:0 0 .8rem .2rem!important;text-align:left}.twinb{display:block;width:100%;min-height:62px;margin:0 0 .6rem;padding:.6rem 1rem;text-align:left;border:1px solid var(--edge);border-radius:20px;background:var(--card);color:var(--ink);font-weight:800}.twinb small{display:block;margin-top:.1rem;font-weight:400;color:var(--mute);font-size:.88rem}
 </style>
 </head>
 <body>
@@ -770,7 +771,7 @@ function chooseOne(title,opts,value,onPick){
 function save(key){
   if(sampling){sampling.changed=true;return} // the sample lives in memory only
   const data=key==='meta'?meta:{list:tx[key.slice(2)]||[]};
-  if(!col){try{if((localStorage.getItem('cc-active')||'')!==(meta.bid||''))return say('You switched budgets in another window. Reload to continue.');localStorage.setItem('jars2',JSON.stringify({meta,tx}))}catch(e){say('This browser can’t save this.')}return}
+  if(!col){try{if((localStorage.getItem('cc-active')||'')!==(meta.bid||''))return say('You switched budgets in another window. Reload to continue.');localStorage.setItem('jars2',JSON.stringify({meta,tx}));driveSoon()}catch(e){say('This browser can’t save this.')}return}
   const copy=JSON.parse(JSON.stringify(data));
   queue=queue.then(()=>col.doc(key).set(copy)).catch(()=>say('A change didn’t save. Check your connection and reload.'));
 }
@@ -900,11 +901,21 @@ function yearShare(x,m){
   return m<x.start?0:Math.max(0,Math.ceil((x.amt-(x.had||0))/(monthGap(x.start,by)+1)));
 }
 const dayAfter=d=>{const [y,k,n]=d.split('-').map(Number);return iso(new Date(y,k-1,n+1))};
+// names are the same when only capitals, spaces or symbols differ, and too close when one letter does
+const nameKey=v=>v.trim().toLowerCase().replace(/&/g,'and').replace(/[^\p{L}\p{N}]/gu,'')||v.trim().toLowerCase();
+function tooClose(a,b){
+  a=nameKey(a);b=nameKey(b);if(a===b)return true;
+  if(Math.min(a.length,b.length)<4||Math.abs(a.length-b.length)>1)return false;
+  let i=0,j=0;while(i<a.length&&a[i]===b[i])i++;while(j<Math.min(a.length,b.length)-i&&a.at(-1-j)===b.at(-1-j))j++;
+  return Math.max(a.length,b.length)-i-j<=1;
+}
+// a payment counts for the subscription it was added for. The name only matters when it isn't tied to one, so a renamed subscription keeps its old payments
+const paysFor=(t,x)=>t.sub===x.id||!(meta.subs||[]).some(y=>y.id===t.sub)&&nameKey(t.payee)===nameKey(x.name);
 // each subscription in a month: what was paid, and the dates still coming
 function subParts(id,m){
   const mine=all().filter(t=>t.cat===id&&t.amt<0);
   return (meta.subs||[]).filter(x=>x.cat===id).map(x=>{
-    const all_=mine.filter(t=>t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase()),last=all_.reduce((a,t)=>t.date>a?t.date:a,x.date),paid=all_.filter(t=>t.date.slice(0,7)===m).sort((a,b)=>a.date.localeCompare(b.date)),due=[];
+    const all_=mine.filter(t=>paysFor(t,x)),last=all_.reduce((a,t)=>t.date>a?t.date:a,x.date),paid=all_.filter(t=>t.date.slice(0,7)===m).sort((a,b)=>a.date.localeCompare(b.date)),due=[];
     let from=dayAfter(last);const next=from;if(from<m+'-01')from=m+'-01';
     for(let d=nextDue(x,from);d.slice(0,7)===m;d=nextDue(x,dayAfter(d)))due.push(d);
     return {x,next,paid,due,total:x.every==='y'?yearShare(x,m):x.amt*due.length-sum(paid.map(t=>t.amt))};
@@ -1365,8 +1376,9 @@ const bkey=()=>BKEY+(meta.bid?':'+meta.bid:'');
 const remind=()=>{try{return JSON.parse(localStorage.getItem(bkey()))||{}}catch(e){return {}}};
 function setRemind(v){if(sampling)return;try{localStorage.setItem(bkey(),JSON.stringify({...remind(),...v}))}catch(e){}}
 const backedUp=()=>setRemind({last:iso(new Date()),next:inDays(30)});
+const backupName=()=>'common-cents-'+(budgets.length?budgetName().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-':'')+iso(new Date())+'.json';
 async function saveFile(){
-  const name='common-cents-'+(budgets.length?budgetName().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-':'')+iso(new Date())+'.json',file=new File([JSON.stringify({meta,tx})],name,{type:'application/json'});
+  const name=backupName(),file=new File([JSON.stringify({meta,tx})],name,{type:'application/json'});
   if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});backedUp();return true}catch(e){if(e.name==='AbortError')return false}}
   const a=h('a',{href:URL.createObjectURL(file),download:name});document.body.append(a);a.click();a.remove();backedUp();return true;
 }
@@ -1452,6 +1464,45 @@ async function dailyCopy(){
     await copies('readwrite',s=>{s.put(copy);daily.slice(6).forEach(c=>s.delete(c.id))});
   }catch(e){}
 }
+// Google Drive: sends the day's backup to a small script in the person's own Google account, which files it in their Drive.
+// The script's link is kept on this device only, never in the budget or a backup file
+const DKEY='cc-drive',drive=()=>{try{return JSON.parse(localStorage.getItem(DKEY))||{}}catch(e){return {}}};
+const setDrive=v=>{try{v?localStorage.setItem(DKEY,JSON.stringify({...drive(),...v})):localStorage.removeItem(DKEY)}catch(e){}};
+const mark=t=>{let a=5381,b=52711;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=a*33^c;b=b*31^c}return t.length+'.'+(a>>>0)+'.'+(b>>>0)};
+let driveWait=null,driveBusy=false;
+const driveSoon=()=>{if(!drive().url||sampling||col)return;clearTimeout(driveWait);driveWait=setTimeout(()=>{driveWait=null;toDrive()},20000)};
+// gives back '' when it's saved, or what went wrong
+async function toDrive(url=drive().url,now_=false,leaving=false){
+  if(!url||sampling||col||driveBusy&&!now_||!(all().length||Object.values(meta.assigned).some(a=>Object.values(a).some(Boolean))))return url&&!sampling?'There’s nothing to back up yet.':'';
+  const {text}=snapshot('drive'),name=backupName(),id=name+mark(text);if(!now_&&drive().sent===id)return '';
+  const body=JSON.stringify({name,text}),stop=new AbortController(),timer=setTimeout(()=>stop.abort(),45000);let bad='';
+  driveBusy=true;
+  try{
+    // plain text, so the browser sends it without asking first, which these scripts can't answer
+    const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,credentials:'omit',signal:stop.signal,keepalive:leaving&&body.length<6e4});
+    let v=null;try{v=JSON.parse(await res.text())}catch(e){}
+    if(!v)bad='The link opened, but it isn’t the backup script. Check that “Who has access” is set to Anyone.';else if(!v.ok)bad='Google said: '+(v.error||'something went wrong')+'.';
+  }catch(e){bad=navigator.onLine===false?'You’re offline. It will try again later.':'Couldn’t reach Google Drive. It will try again later.'}
+  clearTimeout(timer);driveBusy=false;
+  if(url===drive().url||now_&&!bad){setDrive(bad?{bad}:{url,at:Date.now(),sent:id,bad:''});if(!bad)setRemind({next:inDays(14)});if(backing&&!sampling&&$('picker').hidden)render()}
+  return bad;
+}
+const driveNote=d=>d.bad?d.bad:d.at?'Last saved '+(iso(new Date(d.at))===iso(new Date())?'today':new Date(d.at).toLocaleDateString(undefined,{month:'long',day:'numeric'}))+', '+new Date(d.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'Not saved yet';
+function driveSheet(){
+  const d=drive(),link=h('input',{type:'url',value:'',placeholder:'https://script.google.com/…',autocomplete:'off',autocapitalize:'off',spellcheck:false}),err=h('p',{className:'err',role:'status'});
+  if(d.url){
+    const go=btn('Save now',async()=>{go.disabled=true;err.textContent='Saving…';const bad=await toDrive(d.url,true);go.disabled=false;err.textContent=bad;if(!bad){closePicker();render();brief('Saved to Google Drive.')}},'go');
+    return budgetSheet('Google Drive',h('p',{className:'why twin'},driveNote(d)),h('p',{className:'why twin'},'Your budget saves to the “Common Cents backups” folder by itself, soon after you change something. There’s one file for each day you use the app.'),err,go,btn('Turn off',()=>{setDrive(null);closePicker();render();brief('Google Drive is off. Your files are still in Drive.')},'rm'));
+  }
+  const go=btn('Connect',async()=>{
+    const v=link.value.trim();
+    if(/\/dev$/.test(v))return err.textContent='That’s the test link. Use the web app link that ends in /exec.';
+    if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?(macros\/s|a\/macros\/[^/]+\/s)\/[\w-]{20,}\/exec$/.test(v))return err.textContent='Paste the whole web app link. It starts with https://script.google.com and ends in /exec.';
+    go.disabled=true;err.textContent='Saving your first backup…';const bad=await toDrive(v,true);go.disabled=false;err.textContent=bad;
+    if(!bad){closePicker();render();brief('Connected. Your first backup is in Google Drive.')}
+  },'go');
+  budgetSheet('Save to Google Drive',h('p',{className:'why twin'},'Paste the web app link from your Google script. Keep the link private, and don’t put it on GitHub.'),h('label',{},'Web app link',link),err,go);$('picker').enter_=()=>go.click();
+}
 document.addEventListener('dblclick',e=>{if(!e.target.closest?.('input,textarea'))e.preventDefault()});
 // left open overnight: move to the new day, and to the new month if this month was showing
 let openDay=iso(new Date());
@@ -1459,7 +1510,7 @@ function newDay(){
   const day=iso(new Date());if(day===openDay||sampling||col||draft||pad_||moving||!$('picker').hidden||!$('setup').hidden||document.activeElement?.matches('input,textarea'))return;
   if(month===openDay.slice(0,7))month=day.slice(0,7);openDay=day;render();
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){newDay();if(!sampling&&!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(driveWait){clearTimeout(driveWait);driveWait=null;toDrive(undefined,false,true)}}else toDrive();if(!document.hidden){newDay();if(!sampling&&!col&&!draft&&$('picker').hidden&&$('setup').hidden&&!pad_&&addInterest())render();dailyCopy()}});
 // swaps in another budget, keeping the current one as a copy first
 async function replaceWith(v){
   if(sampling)return;
@@ -1493,8 +1544,8 @@ function backup(){
     ask.replaceChildren(h('div',{className:'delacct card askbox'},h('p',{role:'status'},'Replace '+(budgets.length?budgetName():'the budget on this device')+' with this backup? It has '+count(v.tx,v.meta)+'.'),btn('Replace',()=>replaceWith(v).then(()=>{backedUp();render();brief('Backup restored.')}),'yes'),btn('Cancel',()=>ask.replaceChildren(),'no')));
   }});
   const out=[h('div',{className:'head'},h('h1',{},'Backup'),btn('Done',()=>{backing=false;render()},'on')),
-    h('p',{className:'orghint'},(budgets.length?budgetName()+' is':'Your budget is')+' saved only on this device. It has '+count(tx,meta)+'.'),
-    h('div',{className:'card menu flat'},line('Save','Save a backup file',when,async()=>{if(await saveFile())render()}),col?'':line('Open','Restore from a file',h('small',{},budgets.length?'Replaces '+budgetName()+' only':'Replaces the budget on this device'),()=>file.click())),file,msg,ask];
+    h('p',{className:'orghint'},(budgets.length?budgetName()+' is':'Your budget is')+(drive().url&&!col?' saved on this device and in your Google Drive. It has ':' saved only on this device. It has ')+count(tx,meta)+'.'),
+    h('div',{className:'card menu flat'},line('Save','Save a backup file',when,async()=>{if(await saveFile())render()}),col?'':line('Open','Restore from a file',h('small',{},budgets.length?'Replaces '+budgetName()+' only':'Replaces the budget on this device'),()=>file.click()),col||sampling?'':line('Cloud','Google Drive',h('small',{},drive().url?driveNote(drive()):'Save there by itself'),driveSheet)),file,msg,ask];
   if(!col)out.push(h('h3',{},'Automatic copies'),h('p',{className:'orghint'},'Saved the first time you open the app each day, if anything changed. The last 7 are kept on this device only, so save a file too.'),copyCard());
   return out;
 }
@@ -1758,6 +1809,7 @@ const HELP=[
   ['backup','Save','Back up your budget','It’s only saved on this device',[
     'Open **☰ > Backup** and tap **Save a backup file**.',
     'Keep the file somewhere safe, like iCloud Drive or Google Drive.',
+    'It can also save to Google Drive by itself. That takes a one-time setup with a small Google script, then its link goes in **Google Drive** on the Backup screen.',
     'To use it on a new phone, open the app there and tap **Restore from a backup** on the welcome screen.'],
     ['You can also restore from **☰ > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device don’t show up on another.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
   ['budgets','NewDoc','Keep more than one budget','Start fresh without losing anything',[
@@ -1883,6 +1935,7 @@ const PADICONS={
   Box:'<path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4"/>',
   Folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10.5v5M9.5 13h5"/>',
   Target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/>',
+  Cloud:'<path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.6a4 4 0 0 1-.5 7.9z"/>',
   Save:'<path d="M12 3v11M7.5 10l4.5 4.5 4.5-4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   Open:'<path d="M12 14V3M7.5 7.5L12 3l4.5 4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   Stack:'<path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/>',
@@ -2001,11 +2054,44 @@ function subTarget(id){
   const c=meta.cats.find(x=>x.id===id);if(!c)return;
   c.target=subAvg(id);delete c.every;delete c.per;delete c.goal;
 }
+const subSays=x=>(hidden?'••••••':money(x.amt))+' '+EVERY.find(e=>e[0]===x.every)[1].toLowerCase();
+// a payment that repeats, with the name of a subscription that has a different price or schedule: ask before changing anything
+function subTwin(d,ownId){
+  if(d.dir!==-1||!d.every||!isSub(d.cat))return null;
+  const mine=(meta.subs||[]).find(y=>y.id===ownId),like=(meta.subs||[]).filter(x=>x!==mine&&x.cat===d.cat&&tooClose(x.name,d.payee)),x=like.find(x=>nameKey(x.name)===nameKey(d.payee))||like[0];
+  if(!x||mine&&nameKey(mine.name)===nameKey(d.payee))return null;
+  const same=nameKey(x.name)===nameKey(d.payee),differs=x.every!==d.every||(x.amt!==d.cur&&d.date>=x.date);
+  if(mine||!same||differs)return {x,own:!!mine,differs};
+  d.payee=x.name;return null; // the same one again: keep its name the way it was first typed
+}
+// puts a subscription's new name on its payments. Gives back how many changed, and a way to undo it
+function renamePays(x,name){
+  const list=x.name===name?[]:all().filter(t=>t.amt<0&&t.cat===x.cat&&paysFor(t,x)&&t.payee!==name).map(t=>[t,t.payee]),call=f=>{list.forEach(([t,was])=>{t.payee=f(was)});new Set(list.map(([t])=>t.date.slice(0,7))).forEach(m=>save('t-'+m))};
+  call(()=>name);return [list.length,()=>call(was=>was)];
+}
+function twinSheet({x,own,differs},d,go){
+  const mine=subSays({amt:d.cur,every:d.every}),first=h('input',{value:x.name,autocomplete:'off'}),name=h('input',{value:d.payee.trim(),autocomplete:'off'}),err=h('p',{className:'err',role:'status'});
+  const other=()=>{
+    const a=first.value.trim(),n=name.value.trim();if(!a||!n)return err.textContent='Give each one a name.';
+    if(tooClose(a,n))return err.textContent='Those names are too close. Add a word to one, like '+x.name+' Plan.';
+    const taken=(meta.subs||[]).find(y=>y!==x&&!(own&&y.id===d.ownSub)&&(a!==x.name&&tooClose(a,y.name)||tooClose(n,y.name)));if(taken)return err.textContent='That’s too close to '+taken.name+', which you already have.';
+    if(a!==x.name){renamePays(x,a);x.name=a;save('meta')}
+    d.payee=n;closePicker();go();
+  };
+  [first,name].forEach(b=>b.addEventListener('input',()=>{err.textContent=''}));
+  const ask=()=>{budgetSheet('Give them different names',h('label',{},'The one you have, '+subSays(x),first),h('label',{},(own?'This one, ':'The new one, ')+mine,name),h('p',{className:'why twin'},'Change either name. Past payments get the new name too.'),err,btn('Save',other,'go'));$('picker').enter_=other};
+  if(own)return ask();
+  const pick=(t,note,fn)=>{const b=btn('',fn,'twinb');b.append(t,h('small',{},note));return b};
+  budgetSheet('You already have '+x.name,h('p',{className:'why twin'},'It’s '+subSays(x)+'. This one is '+mine+(nameKey(x.name)===nameKey(d.payee)?'.':', called '+d.payee.trim()+'.')),
+    pick('It’s a different subscription','Keep both, and change the name of either one',ask),
+    differs?pick('Update '+x.name,'It’s '+mine+' from now on',()=>{d.payee=x.name;closePicker();go()}):pick('It’s the same one','Add this payment to '+x.name,()=>{d.payee=x.name;closePicker();go()}),
+    differs&&x.every===d.every?pick('Just this once','Keep '+x.name+' at '+subSays(x),()=>{d.payee=x.name;closePicker();go(x)}):'');
+}
 function syncSub(d,oldId){
   meta.subs=meta.subs||[];
   const name=d.payee.trim(),on=d.every&&d.dir===-1&&isSub(d.cat);
   // A one-off charge never cancels a subscription; only editing its own transaction does.
-  const was=meta.subs.find(x=>x.id===oldId)||(on?meta.subs.find(x=>x.cat===d.cat&&x.name.toLowerCase()===name.toLowerCase()):null),prev=was?.cat;
+  const was=meta.subs.find(x=>x.id===oldId)||(on?meta.subs.find(x=>x.cat===d.cat&&nameKey(x.name)===nameKey(name)):null),prev=was?.cat;
   if(!was&&!on)return '';
   const id=was?was.id:uid();
   if(!on)meta.subs=meta.subs.filter(x=>x!==was);
@@ -2023,7 +2109,7 @@ function nextDue({date,every,day:keep},from=iso(new Date())){
     if(iso(due)>=from)return iso(due);
   }
 }
-const subAcct=x=>{if(x.own&&meta.accounts.some(a=>a.id===x.acct))return x.acct;const t=all().filter(t=>t.amt<0&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())&&meta.accounts.some(a=>a.id===t.acct)).sort((a,b)=>b.date.localeCompare(a.date))[0];return t?.acct||(meta.accounts.find(a=>a.id===x.acct)||meta.accounts.find(a=>!outside(a))||meta.accounts[0]).id};
+const subAcct=x=>{if(x.own&&meta.accounts.some(a=>a.id===x.acct))return x.acct;const t=all().filter(t=>t.amt<0&&(paysFor(t,x))&&meta.accounts.some(a=>a.id===t.acct)).sort((a,b)=>b.date.localeCompare(a.date))[0];return t?.acct||(meta.accounts.find(a=>a.id===x.acct)||meta.accounts.find(a=>!outside(a))||meta.accounts[0]).id};
 // adds a subscription before it has been paid. It's kept as if it was last paid one turn earlier, so the first payment lands on the date picked
 // with a subscription, it edits that one instead
 function newSub(old){
@@ -2056,11 +2142,15 @@ function newSub(old){
     if(!x.amt)return err.textContent='Enter an amount.';
     if(!date.value)return err.textContent='Pick the next payment date.';
     if(date.value<today)return err.textContent='Pick today or a later date.';
-    if((meta.subs||[]).some(y=>y!==old&&y.name.toLowerCase()===x.name.toLowerCase()))return err.textContent='You already have one called '+x.name+'.';
+    const twin=(meta.subs||[]).find(y=>y!==old&&tooClose(y.name,x.name)&&!(old&&nameKey(old.name)===nameKey(x.name)));
+    if(twin)return err.textContent=(nameKey(twin.name)===nameKey(x.name)?'You already have ':'That’s too close to ')+twin.name+', '+subSays(twin)+'. Use a different name, or edit that one instead.';
     if(old){
       const id=cats.length>1?cat.value:old.cat;
+      // a new name goes on its payments too
+      const [count,back]=renamePays(old,x.name);
       meta.subs=meta.subs.map(y=>y===old?{...x,cat:id,...(from.length>1&&acct.value!==pays?{acct:acct.value,own:true}:{})}:y);
-      subTarget(old.cat);if(id!==old.cat)subTarget(id);closePicker();save('meta');render();return brief('Saved '+x.name+'.');
+      subTarget(old.cat);if(id!==old.cat)subTarget(id);closePicker();save('meta');render();
+      return brief('Saved '+x.name+'.'+(count?' The new name is on '+count+(count===1?' payment too.':' payments too.'):''),()=>{back();meta.subs=meta.subs.map(y=>y.id===old.id?old:y);subTarget(old.cat);if(id!==old.cat)subTarget(id);save('meta');render()});
     }
     let id=cat.value;
     if(!cats.length){id=uid();const g=groupNames();meta.cats.push({id,group:g.includes('Bills')?'Bills':g.at(-1)||'Bills',name:'Subscriptions',target:0})}
@@ -2075,7 +2165,7 @@ function newSub(old){
 // the oldest payment of a subscription that's due and hasn't been added or skipped. Weekly to monthly ones look back about two months, yearly ones a year
 function dueOf(x){
   const today=iso(new Date()),back=new Date();back.setDate(back.getDate()-(x.every==='y'?365:62));
-  const last=all().reduce((a,t)=>t.cat===x.cat&&t.amt<0&&t.date>a&&(t.sub===x.id||t.payee.toLowerCase()===x.name.toLowerCase())?t.date:a,x.date);
+  const last=all().reduce((a,t)=>t.cat===x.cat&&t.amt<0&&t.date>a&&(paysFor(t,x))?t.date:a,x.date);
   let from=dayAfter(last);if(from<iso(back))from=iso(back);
   const d=nextDue(x,from);return d<=today?d:'';
 }
@@ -2157,7 +2247,7 @@ function drawSheet(){
     };
     return box;
   };
-  const saveIt=()=>{
+  const saveIt=(ok,once)=>{
     solve();
     const xf=d.dir===0,v=d.cur*(xf?1:d.dir);
     if(xf&&!d.to){drawSheet();return alertIn('Add a second account to make a transfer.')}
@@ -2165,7 +2255,8 @@ function drawSheet(){
     if(!xf&&!d.payee.trim()){drawSheet();return alertIn('Enter a payee.')}
     if(!xf&&d.every&&d.dir===-1&&isSub(d.cat)&&!d.payee.trim()){drawSheet();return alertIn('Name the payee so the subscription can be tracked.')}
     if((d.dir===-1||(xf&&isLoan(d.to)))&&!d.cat&&!isTrack(d.acct)&&!editing?.id.startsWith('start-')){drawSheet();return alertIn('Choose a category.')}
-    const sub=xf?'':syncSub(d,editing?.sub);
+    d.ownSub=editing?.sub;const twin=ok===true||xf?null:subTwin(d,editing?.sub);if(twin)return twinSheet(twin,d,x=>saveIt(true,x));
+    const usual=once?.amt,sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
     if(d.cat==='_rta')d.cat='';
     const touched=new Set((editing?legs(editing):[]).map(drop)),base={date:d.date,payee:d.payee.trim(),memo:d.memo.trim()};
     if(xf){
@@ -2190,7 +2281,7 @@ function drawSheet(){
       field('Memo',bind(h('input',{value:d.memo,placeholder:'Add a note'}),'memo')),
       field('Date',bind(h('input',{type:'date',value:d.date}),'date'))),
     h('p',{className:'msg neg',role:'status'}),
-    d.pad?'':btn(editing?'Save changes':'Add transaction',saveIt,'on'),
+    d.pad?'':btn(editing?'Save changes':'Add transaction',()=>saveIt(),'on'),
     editing&&!d.pad?h('p',{},btn(d.sure?'Tap again to delete':'Delete transaction',()=>{
       if(!d.sure){d.sure=true;return drawSheet()}
       const undo=deleteTxs(legs(editing),1);closeSheet();brief('Deleted 1 transaction.',undo);
@@ -2803,7 +2894,7 @@ function render(){
   }catch(e){col=null}
   let fresh=false;try{fresh=localStorage.getItem('jars2')===null}catch(e){}
   try{const v=JSON.parse(localStorage.getItem('jars2'));if(v){meta=v.meta;tx=v.tx;delete meta.undo;delete meta.redo}}catch(e){} // undo and redo last until the app is closed
-  dailyCopy();
+  dailyCopy();toDrive();
   try{localStorage.setItem('cc-active',meta.bid||'')}catch(e){}
   if(fixStart(meta))save('meta');
   addInterest();render();loadBudgets();if(fresh&&await isNew())startSetup();
