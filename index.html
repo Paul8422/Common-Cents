@@ -714,6 +714,7 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .plh{margin:.7rem 0 .3rem .2rem!important;font-size:1rem}.pick .halves{margin:0;padding-top:.2rem;padding-bottom:.2rem}.pick .halves .halfrow{min-height:52px;padding:.3rem 0}.plrest{display:flex;justify-content:space-between;margin:.9rem .3rem .5rem}.extra{margin:.2rem 0 .3rem .2rem!important}
 .payrow{display:flex;align-items:center;justify-content:space-between;gap:.8rem;width:100%;min-height:60px;margin:.8rem 0;text-align:left;font-weight:400;color:var(--ink)}.payrow small{display:block;color:var(--mute);font-size:.86rem}.payrow b{color:var(--key)}
 .twin{margin:0 0 .8rem .2rem!important;text-align:left}.twinb{display:block;width:100%;min-height:62px;margin:0 0 .6rem;padding:.6rem 1rem;text-align:left;border:1px solid var(--edge);border-radius:20px;background:var(--card);color:var(--ink);font-weight:800}.twinb small{display:block;margin-top:.1rem;font-weight:400;color:var(--mute);font-size:.88rem}
+.pick .go.two{margin-top:.6rem;background:var(--sel);color:var(--key)}.mores{display:flex;flex-direction:column;align-items:center;gap:.2rem}
 </style>
 </head>
 <body>
@@ -1470,9 +1471,10 @@ const DKEY='cc-drive',drive=()=>{try{return JSON.parse(localStorage.getItem(DKEY
 const setDrive=v=>{try{v?localStorage.setItem(DKEY,JSON.stringify({...drive(),...v})):localStorage.removeItem(DKEY)}catch(e){}};
 const mark=t=>{let a=5381,b=52711;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);a=a*33^c;b=b*31^c}return t.length+'.'+(a>>>0)+'.'+(b>>>0)};
 let driveWait=null,driveBusy=false;
-const driveSoon=()=>{if(!drive().url||sampling||col)return;clearTimeout(driveWait);driveWait=setTimeout(()=>{driveWait=null;toDrive()},20000)};
+const driveSoon=()=>{if(!drive().url||sampling||col)return;clearTimeout(driveWait);driveWait=setTimeout(()=>{driveWait=null;toDrive()},syncOn()?3000:20000)};
 // gives back '' when it's saved, or what went wrong
 async function toDrive(url=drive().url,now_=false,leaving=false){
+  if(syncOn()&&url===drive().url)return sync(leaving); // syncing saves the day's backup too
   if(!url||sampling||col||driveBusy&&!now_||!(all().length||Object.values(meta.assigned).some(a=>Object.values(a).some(Boolean))))return url&&!sampling?'There’s nothing to back up yet.':'';
   const {text}=snapshot('drive'),name=backupName(),id=name+mark(text);if(!now_&&drive().sent===id)return '';
   const body=JSON.stringify({name,text}),stop=new AbortController(),timer=setTimeout(()=>stop.abort(),45000);let bad='';
@@ -1487,21 +1489,157 @@ async function toDrive(url=drive().url,now_=false,leaving=false){
   if(url===drive().url||now_&&!bad){setDrive(bad?{bad}:{url,at:Date.now(),sent:id,bad:''});if(!bad)setRemind({next:inDays(14)});if(backing&&!sampling&&$('picker').hidden)render()}
   return bad;
 }
-const driveNote=d=>d.bad?d.bad:d.at?'Last saved '+(iso(new Date(d.at))===iso(new Date())?'today':new Date(d.at).toLocaleDateString(undefined,{month:'long',day:'numeric'}))+', '+new Date(d.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'Not saved yet';
+const driveNote=(d=syncOn()?syncState():drive())=>d.bad?d.bad:d.at?'Last saved '+(iso(new Date(d.at))===iso(new Date())?'today':new Date(d.at).toLocaleDateString(undefined,{month:'long',day:'numeric'}))+', '+new Date(d.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'Not saved yet';
+// ---- sync: the same script also holds one shared copy of the budget, so every connected device shows the same thing.
+// Each device remembers the last copy it shared (base). Comparing that with what changed here and what changed elsewhere lets both sets of changes be kept
+const SKEY='cc-sync',syncState=()=>{try{return JSON.parse(localStorage.getItem(SKEY))||{}}catch(e){return {}}};
+const setSync=v=>{try{v?localStorage.setItem(SKEY,JSON.stringify({...syncState(),...v})):localStorage.removeItem(SKEY)}catch(e){}};
+const syncOn=()=>!!syncState().key&&!!drive().url&&!col&&!sampling&&(syncState().bid||'')===(meta.bid||'');
+const sharedText=()=>JSON.stringify({meta:{...meta,undo:undefined,redo:undefined,bid:undefined,bname:undefined},tx});
+// the same text for the same budget, whatever order things were saved in
+const plain=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+const canon=v=>JSON.stringify(v,(k,x)=>plain(x)?Object.fromEntries(Object.keys(x).sort().map(i=>[i,x[i]])):x);
+const same=(a,b)=>a===b||canon(a)===canon(b);
+const tidyTx=v=>({meta:v.meta,tx:Object.fromEntries(Object.entries(v.tx).filter(([,l])=>l.length).map(([m,l])=>[m,[...l].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)]))});
+const sameBudget=(a,b)=>canon(tidyTx(a))===canon(tidyTx(b));
+// what both sides changed since base. When the very same thing changed in both places, this device's change is kept, and money moved in both places adds up
+function mix(b,m,t,adds){
+  if(same(m,t))return m;if(same(b,m))return t;if(same(b,t))return m;
+  if(m===undefined)return t;if(t===undefined)return m; // changed on one, deleted on the other: keep it
+  if(adds&&typeof m==='number'&&typeof t==='number')return m+t-(b||0);
+  if(Array.isArray(m)&&Array.isArray(t)){
+    const was=Array.isArray(b)?b:[];
+    if([...m,...t].every(x=>plain(x)&&x.id!==undefined)){
+      const by=l=>new Map(l.map(x=>[x.id,x])),B=by(was),M=by(m),T=by(t),moved=!same(m.map(x=>x.id).filter(i=>B.has(i)),was.map(x=>x.id).filter(i=>M.has(i))),[one,two]=moved?[m,t]:[t,m];
+      return [...new Set([...one,...two].map(x=>x.id))].map(i=>mix(B.get(i),M.get(i),T.get(i))).filter(Boolean);
+    }
+    const key=x=>canon(x),W=new Set(was.map(key)),M=new Set(m.map(key)),T=new Set(t.map(key)),seen=new Set();
+    return [...t,...m].filter(x=>{const k=key(x);if(seen.has(k)||W.has(k)&&!(M.has(k)&&T.has(k)))return false;seen.add(k);return true});
+  }
+  if(plain(m)&&plain(t)){const out={};new Set([...Object.keys(t),...Object.keys(m)]).forEach(k=>{const v=mix(plain(b)?b[k]:undefined,m[k],t[k],adds);if(v!==undefined)out[k]=v});return out}
+  return m;
+}
+function mixBudgets(base,mine,theirs){
+  const flat=v=>Object.fromEntries(Object.values(v.tx).flat().map(t=>[t.id,t])),B=base||{meta:{},tx:{}},out={meta:{},tx:{}},entries=v=>v.meta||{};
+  new Set([...Object.keys(entries(theirs)),...Object.keys(entries(mine))]).forEach(k=>{
+    const b=entries(B)[k],m=entries(mine)[k],t=entries(theirs)[k];
+    const v=k==='log'?mixLog(m,t):mix(b,m,t,k==='assigned'||k==='subFill');if(v!==undefined)out.meta[k]=v;
+  });
+  Object.values(mix(flat(B),flat(mine),flat(theirs))).forEach(t=>(out.tx[t.date.slice(0,7)]=out.tx[t.date.slice(0,7)]||[]).push(t));
+  // half of a transfer never stays behind alone
+  const legs={};Object.values(out.tx).flat().forEach(t=>{if(t.xfer)(legs[t.xfer]=legs[t.xfer]||[]).push(t)});
+  Object.values(legs).filter(l=>l.length===1).forEach(([t])=>{const other=[mine,theirs,B].flatMap(v=>Object.values(v.tx).flat()).find(x=>x.xfer===t.xfer&&x.id!==t.id);if(other)(out.tx[other.date.slice(0,7)]=out.tx[other.date.slice(0,7)]||[]).push(other)});
+  // a category or account that was deleted on one device but used on another comes back
+  const used=Object.values(out.tx).flat();
+  [['cats','cat'],['accounts','acct']].forEach(([list,f])=>new Set(used.map(t=>t[f]).filter(Boolean)).forEach(id=>{if(out.meta[list].some(x=>x.id===id))return;const x=[mine,theirs,B].flatMap(v=>v.meta[list]||[]).find(x=>x.id===id);if(x)out.meta[list].push(x)}));
+  return out;
+}
+function mixLog(m=[],t=[]){const seen=new Set();return [...t,...m].filter(x=>{const k=canon(x);return !seen.has(k)&&seen.add(k)}).sort((a,b)=>a.at-b.at).slice(-400)}
+const quiet=()=>!sampling&&!col&&!draft&&!pad_&&!moving&&!setup&&!menuOpen&&!arm&&$('picker').hidden&&$('setup').hidden&&!document.activeElement?.matches('input,textarea');
+// shows a budget that came from another device or window, staying on the same screen
+function showBudget(v){
+  const {bid,bname}=meta,top=$('view').scrollTop,y=scrollY;meta=v.meta;tx=v.tx;delete meta.bid;delete meta.bname;if(bid)meta.bid=bid;if(bname)meta.bname=bname;
+  delete meta.undo;delete meta.redo;picked=null;shown=null;
+  if(acctView&&!meta.accounts.some(a=>a.id===acctView))acctView='';if(acctOpen&&!meta.accounts.some(a=>a.id===acctOpen))acctOpen=null;
+  render();$('view').scrollTop=top;scrollTo(0,y);
+}
+async function askScript(url,body,leaving){
+  const text=JSON.stringify({op:'sync',...body}),stop=new AbortController(),timer=setTimeout(()=>stop.abort(),45000);
+  try{
+    const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:text,credentials:'omit',signal:stop.signal,keepalive:!!leaving&&text.length<6e4});
+    let v=null;try{v=JSON.parse(await res.text())}catch(e){}
+    if(!v)return {bad:'The link opened, but it isn’t the backup script. Check that “Who has access” is set to Anyone.'};
+    if(v.ok)return v;
+    return {bad:v.code==='key'?'This device isn’t connected anymore. Copy a new sync link from your other device.':v.code==='new'?'Sync isn’t set up yet. Turn it on from your main device first.':/Not a backup/.test(v.error||'')&&v.rev===undefined?'Your Google script needs to be updated before it can sync.':'Google said: '+(v.error||'something went wrong')+'.',code:v.code};
+  }catch(e){return {bad:navigator.onLine===false?'You’re offline. It will sync when you’re back.':'Couldn’t reach Google Drive. It will try again soon.'}}finally{clearTimeout(timer)}
+}
+let syncBusy=null,syncAgain=false;
+function sync(leaving=false){
+  if(!syncOn())return Promise.resolve('');
+  if(syncBusy){syncAgain=true;return syncBusy}
+  const run=()=>syncNow(leaving),one=navigator.locks?navigator.locks.request('cc-sync',run):run();
+  return syncBusy=Promise.resolve(one).catch(()=>'').then(bad=>{syncBusy=null;if(syncAgain){syncAgain=false;if(!bad)driveSoon()}return bad||''});
+}
+async function syncNow(leaving){
+  let settled=false;
+  for(let n=0;n<6;n++){
+    if(!syncOn())return '';
+    // another window on this device may have changed the budget
+    let stored=null;try{stored=JSON.parse(localStorage.getItem('jars2'))}catch(e){}
+    if(stored&&!sameBudget({meta:{...stored.meta,undo:undefined,redo:undefined},tx:stored.tx},{meta:{...meta,undo:undefined,redo:undefined},tx})){if(!quiet()){driveSoon();return ''}showBudget(stored)}
+    const s=syncState(),lost=!stored,text=sharedText(),base=s.base?JSON.parse(s.base):null,changed=!lost&&(!base||!sameBudget(JSON.parse(text),base)),id=uid()+uid();
+    const sent=(s.pend||[]).map(p=>p.id),asking=sent.length&&!settled; // find out if an unanswered one arrived before sending more
+    // remembered before it goes, in case it arrives but the answer doesn't
+    if(changed&&!asking)setSync({pend:[...(s.pend||[]),{id,text}].slice(-4)});
+    const r=await askScript(drive().url,{key:s.key,rev:lost?-1:s.rev||0,sent,...(changed&&!asking?{text,id,name:backupName()}:{})},leaving);
+    if(syncState().key!==s.key)return '';
+    if(r.bad){setSync({bad:r.bad});if(backing&&quiet())render();return r.bad}
+    if(r.text===undefined){
+      if(r.empty){setSync({rev:0,base:'',pend:[]});continue}
+      if(asking){settled=true;continue} // the shared copy is gone from Drive: put it back
+      setSync({rev:r.rev,...(r.saved?{base:text,pend:[]}:{}),at:Date.now(),bad:''});setRemind({next:inDays(14)});
+      if(backing&&quiet())render();
+      if(sharedText()===text)return '';continue;
+    }
+    settled=true;let theirs;try{theirs=readBackup(r.text)}catch(e){setSync({bad:'The shared copy in Google Drive can’t be read, so nothing was changed.'});return syncState().bad}
+    if(!quiet()){driveSoon();return ''} // in the middle of something: wait
+    const got=(syncState().pend||[]).filter(p=>(r.seen||[]).includes(p.id)).at(-1),from=got?JSON.parse(got.text):base,mine=JSON.parse(sharedText());
+    const next=lost||from&&sameBudget(mine,from)?theirs:mixBudgets(from,mine,theirs);
+    if(!sameBudget(mine,next)){showBudget(next);try{localStorage.setItem('jars2',JSON.stringify({meta,tx}))}catch(e){return ''}}
+    setSync({rev:r.rev,base:r.text,pend:[],at:Date.now(),bad:''});setRemind({next:inDays(14)});if(backing&&quiet())render();
+    if(sameBudget(next,theirs))return '';
+  }
+  driveSoon();return '';
+}
+addEventListener('storage',e=>{if(e.key==='jars2'&&e.newValue&&quiet()){try{const v=JSON.parse(e.newValue);if((v.meta.bid||'')===(meta.bid||''))showBudget(v)}catch(x){}}});
+setInterval(()=>{if(!document.hidden&&syncOn())sync()},30000);
+addEventListener('online',()=>sync());
+const LINK=/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?(macros\/s|a\/macros\/[^/]+\/s)\/[\w-]{20,}\/exec$/;
+async function startSync(){
+  const key=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+  const r=await askScript(drive().url,{key,pair:true,rev:-1});
+  if(r.code==='key')return 'Another device already turned sync on. Copy the sync link from that one and paste it here, after you turn Google Drive off.';
+  if(r.bad)return r.bad;
+  setSync({key,bid:meta.bid||'',rev:0,base:'',pend:[],at:0,bad:''});
+  // turned on again after a reset: the budget on this device becomes the shared one
+  if(!r.empty)setSync({rev:r.rev,base:r.text||''});
+  return sync();
+}
+// a new device: shows what's there and asks before replacing anything
+async function joinSync(link,done){
+  const [url,key]=link.split('#');if(!LINK.test(url)||!/^[a-z0-9]{40,}$/.test(key||''))return 'That isn’t a sync link. Copy it from the other device, in Backup > Google Drive.';
+  const r=await askScript(url,{key,rev:-1});if(r.bad)return r.bad;if(!r.text)return 'There’s no budget to sync yet. Open the app on your other device first.';
+  let v;try{v=readBackup(r.text)}catch(e){return 'The shared copy in Google Drive can’t be read.'}
+  const join=async()=>{
+    await replaceWith(v);setDrive({url,at:Date.now(),bad:'',sent:''});setSync({key,bid:meta.bid||'',rev:r.rev,base:r.text,pend:[],at:Date.now(),bad:''});
+    closePicker();if(setup)endSetup();else render();brief('Connected. This device now shows the same budget.');done?.();
+  };
+  const n=Object.values(v.tx).flat().length;if(!all().length){await join();return ''}
+  budgetSheet('Use the synced budget here?',h('p',{className:'why twin'},'It has '+n+(n===1?' transaction':' transactions')+' and '+v.meta.cats.length+' categories. It replaces the budget on this device, which has '+all().length+'. A copy of this one is kept under Automatic copies.'),btn('Use the synced budget',join,'go'),btn('Cancel',closePicker,'rm plainb'));
+  return '';
+}
 function driveSheet(){
-  const d=drive(),link=h('input',{type:'url',value:'',placeholder:'https://script.google.com/…',autocomplete:'off',autocapitalize:'off',spellcheck:false}),err=h('p',{className:'err',role:'status'});
+  const d=drive(),link=h('input',{type:'url',value:'',placeholder:'https://script.google.com/…',autocomplete:'off',autocapitalize:'off',spellcheck:false}),err=h('p',{className:'err',role:'status'}),p=t=>h('p',{className:'why twin'},t);
+  const busy=async(b,wait,fn)=>{b.disabled=true;err.textContent=wait;const bad=await fn();b.disabled=false;err.textContent=bad;return !bad};
+  if(d.url&&syncOn()){
+    const go=btn('Sync now',async()=>{if(await busy(go,'Syncing…',async()=>{closePicker();return sync()})){render();brief('Synced.')}else driveSheet()},'go');
+    const copy=btn('Copy sync link for another device',async()=>{const t=d.url+'#'+syncState().key;try{await navigator.clipboard.writeText(t);err.textContent='Copied. On the other device, paste it in Backup > Google Drive.'}catch(e){err.replaceChildren(h('input',{value:t,readOnly:true,ariaLabel:'Sync link',onfocus:e=>e.target.select()}))}},'go two');
+    return budgetSheet('Google Drive',p(driveNote()),p('Your devices check for changes when you open the app, and about every 30 seconds while it’s open. A backup for each day is saved too.'),p('Anyone with the sync link can see your budget, so only send it to yourself.'),err,go,copy,btn('Turn off on this device',()=>{setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'));
+  }
   if(d.url){
-    const go=btn('Save now',async()=>{go.disabled=true;err.textContent='Saving…';const bad=await toDrive(d.url,true);go.disabled=false;err.textContent=bad;if(!bad){closePicker();render();brief('Saved to Google Drive.')}},'go');
-    return budgetSheet('Google Drive',h('p',{className:'why twin'},driveNote(d)),h('p',{className:'why twin'},'Your budget saves to the “Common Cents backups” folder by itself, soon after you change something. There’s one file for each day you use the app.'),err,go,btn('Turn off',()=>{setDrive(null);closePicker();render();brief('Google Drive is off. Your files are still in Drive.')},'rm'));
+    const on=btn('Sync my devices',async()=>{if(await busy(on,'Turning on…',startSync)){closePicker();render();driveSheet();brief('Sync is on.')}},'go');
+    const go=btn('Save now',async()=>{if(await busy(go,'Saving…',()=>toDrive(d.url,true))){closePicker();render();brief('Saved to Google Drive.')}},'go two');
+    return budgetSheet('Google Drive',p(driveNote()),p('Your budget saves to the “Common Cents backups” folder by itself, soon after you change something. There’s one file for each day you use the app.'),p('Sync keeps the same budget on your other devices. Update your Google script first.'),err,on,go,btn('Turn off',()=>{setDrive(null);closePicker();render();brief('Google Drive is off. Your files are still in Drive.')},'rm'));
   }
   const go=btn('Connect',async()=>{
     const v=link.value.trim();
+    if(v.includes('#'))return busy(go,'Connecting…',()=>joinSync(v));
     if(/\/dev$/.test(v))return err.textContent='That’s the test link. Use the web app link that ends in /exec.';
-    if(!/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?(macros\/s|a\/macros\/[^/]+\/s)\/[\w-]{20,}\/exec$/.test(v))return err.textContent='Paste the whole web app link. It starts with https://script.google.com and ends in /exec.';
-    go.disabled=true;err.textContent='Saving your first backup…';const bad=await toDrive(v,true);go.disabled=false;err.textContent=bad;
-    if(!bad){closePicker();render();brief('Connected. Your first backup is in Google Drive.')}
+    if(!LINK.test(v))return err.textContent='Paste the whole link. A web app link starts with https://script.google.com and ends in /exec.';
+    if(!all().length)return err.textContent='There’s nothing to back up yet. To use a budget from another device, paste its sync link.';
+    if(await busy(go,'Saving your first backup…',()=>toDrive(v,true))){closePicker();render();brief('Connected. Your first backup is in Google Drive.')}
   },'go');
-  budgetSheet('Save to Google Drive',h('p',{className:'why twin'},'Paste the web app link from your Google script. Keep the link private, and don’t put it on GitHub.'),h('label',{},'Web app link',link),err,go);$('picker').enter_=()=>go.click();
+  budgetSheet('Google Drive',p('Paste the sync link from your other device, or the web app link from your Google script. Keep it private, and don’t put it on GitHub.'),h('label',{},'Link',link),err,go);$('picker').enter_=()=>go.click();
 }
 document.addEventListener('dblclick',e=>{if(!e.target.closest?.('input,textarea'))e.preventDefault()});
 // left open overnight: move to the new day, and to the new month if this month was showing
@@ -1545,7 +1683,7 @@ function backup(){
   }});
   const out=[h('div',{className:'head'},h('h1',{},'Backup'),btn('Done',()=>{backing=false;render()},'on')),
     h('p',{className:'orghint'},(budgets.length?budgetName()+' is':'Your budget is')+(drive().url&&!col?' saved on this device and in your Google Drive. It has ':' saved only on this device. It has ')+count(tx,meta)+'.'),
-    h('div',{className:'card menu flat'},line('Save','Save a backup file',when,async()=>{if(await saveFile())render()}),col?'':line('Open','Restore from a file',h('small',{},budgets.length?'Replaces '+budgetName()+' only':'Replaces the budget on this device'),()=>file.click()),col||sampling?'':line('Cloud','Google Drive',h('small',{},drive().url?driveNote(drive()):'Save there by itself'),driveSheet)),file,msg,ask];
+    h('div',{className:'card menu flat'},line('Save','Save a backup file',when,async()=>{if(await saveFile())render()}),col?'':line('Open','Restore from a file',h('small',{},budgets.length?'Replaces '+budgetName()+' only':'Replaces the budget on this device'),()=>file.click()),col||sampling?'':line('Cloud','Google Drive',h('small',{},drive().url?(syncOn()&&!syncState().bad?'Syncing your devices. ':'')+driveNote():'Save there by itself, and sync your devices'),driveSheet)),file,msg,ask];
   if(!col)out.push(h('h3',{},'Automatic copies'),h('p',{className:'orghint'},'Saved the first time you open the app each day, if anything changed. The last 7 are kept on this device only, so save a file too.'),copyCard());
   return out;
 }
@@ -1617,7 +1755,7 @@ function drawSetup(stay){
     }});
     mid.append(h('div',{className:'wl'},h('img',{src:'icon.png',alt:''}),h('h1',{},u.again?'New budget':'Common Cents'),h('p',{className:'sub'},u.again?budgetName()+' stays saved. You can switch between them anytime.':'Give every dollar a job. Setup takes about a minute.'),u.again?h('label',{className:'nb'},'Name this budget',h('input',{value:u.name,ariaLabel:'Budget name',autocomplete:'off',oninput:e=>{u.name=e.target.value}})):''),file);
     next='Get started';if(u.again)onNext=()=>{if(!u.name.trim())return err.textContent='Give it a name.';go(1)};link=u.again?btn('Cancel',endSetup,'lnk'):btn('Restore from a backup',()=>file.click(),'lnk');
-    if(!u.again&&!col)more=btn('Try a sample budget',openSample,'trys');
+    if(!u.again&&!col)more=h('span',{className:'mores'},btn('Sync with my other device',driveSheet,'trys'),btn('Try a sample budget',openSample,'trys'));
   }else if(u.step===1){
     title='What do you have?';sub='Add your accounts and what’s in each one today.';
     mid.append(h('div',{className:'card'},...u.accts.map((a,i)=>{
@@ -1809,7 +1947,7 @@ const HELP=[
   ['backup','Save','Back up your budget','It’s only saved on this device',[
     'Open **☰ > Backup** and tap **Save a backup file**.',
     'Keep the file somewhere safe, like iCloud Drive or Google Drive.',
-    'It can also save to Google Drive by itself. That takes a one-time setup with a small Google script, then its link goes in **Google Drive** on the Backup screen.',
+    'It can also save to Google Drive by itself. That takes a one-time setup with a small Google script, then its link goes in **Google Drive** on the Backup screen. From there you can also keep your devices in sync.',
     'To use it on a new phone, open the app there and tap **Restore from a backup** on the welcome screen.'],
     ['You can also restore from **☰ > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device don’t show up on another.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
   ['budgets','NewDoc','Keep more than one budget','Start fresh without losing anything',[
@@ -2547,7 +2685,7 @@ function addInterest(){
     const l=a.loan;if(!l.next){l.next=addMonths(m,1);did=true}
     while(l.next<=m){
       const owe=-acctSum(a.id,addMonths(l.next,-1)+'-31'),add=Math.round(owe*l.rate/1200);
-      if(add>0&&!all().some(t=>t.acct===a.id&&t.mkt&&t.date.slice(0,7)===l.next)){put({id:uid(),date:l.next+'-01',payee:'Interest (estimate)',memo:'',amt:-add,cat:'',acct:a.id,mkt:true});save('t-'+l.next)}
+      if(add>0&&!all().some(t=>t.acct===a.id&&t.mkt&&t.date.slice(0,7)===l.next)){put({id:'int-'+a.id+'-'+l.next,date:l.next+'-01',payee:'Interest (estimate)',memo:'',amt:-add,cat:'',acct:a.id,mkt:true});save('t-'+l.next)}
       l.next=addMonths(l.next,1);did=true;
     }
   });
@@ -2897,7 +3035,7 @@ function render(){
   dailyCopy();toDrive();
   try{localStorage.setItem('cc-active',meta.bid||'')}catch(e){}
   if(fixStart(meta))save('meta');
-  addInterest();render();loadBudgets();if(fresh&&await isNew())startSetup();
+  addInterest();render();loadBudgets();if(fresh&&!syncOn()&&await isNew())startSetup();
   if(location.protocol==='https:'){navigator.storage?.persist?.().catch(()=>{});navigator.serviceWorker?.register('sw.js').catch(()=>{})}
 })();
 </script>
