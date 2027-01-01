@@ -1783,7 +1783,7 @@ async function appleSheet(fresh){
   const err=h('p',{className:'err',role:'status'},'Getting your link…'),last=h('p',{className:'why twin'},''),copy=btn('Copy shortcut link',async()=>{try{await navigator.clipboard.writeText(link);err.textContent='Copied. Paste it in the Shortcuts app.'}catch(e){err.replaceChildren(h('input',{value:link,readOnly:true,ariaLabel:'Shortcut link',onfocus:e=>e.target.select()}))}},'go');let link='';copy.disabled=true;
   // goes the same way a real one does, except for the phone's own part
   const test=btn('Send a test purchase',async()=>{
-    test.disabled=true;err.textContent='Sending…';const r=await askScript(link,{title:'Test card',subtitle:'Test purchase',body:'$1.00'});test.disabled=false;if(r.bad)return err.textContent=r.bad;
+    test.disabled=true;err.textContent='Sending…';const r=await askScript(link,{title:'Test card',subtitle:'Test purchase',body:'$1.00',test:true});test.disabled=false;if(r.bad)return err.textContent=r.bad;
     closePicker();backing=false;tab='Budget';month=thisMonth();render();await sync();brief(waitingPays().length?'It works! Tap Skip on the test one.':'Sent. It will show up here in a minute.');
   },'go two');test.disabled=true;
   const b=t=>h('b',{},t),li=(...k)=>h('li',{},...k);
@@ -1793,7 +1793,7 @@ async function appleSheet(fresh){
     test,btn('Make a new link',()=>appleSheet(true),'rm'),btn('Back',()=>{closePicker();driveSheet()},'rm plainb'));
   const r=await askScript(drive().url,{op:'paylink',key:syncState().key,pay:newKey(),fresh:!!fresh});if(!err.isConnected)return;
   if(r.bad)return err.textContent=r.old?'Update your Google script first. Then open this again.':r.bad;
-  link=drive().url+'?pay='+r.pay;copy.disabled=test.disabled=false;err.textContent=fresh?'This is a new link. The old one stopped working.':'';last.textContent=r.ago===null?'Nothing has come in yet.':'Last one came in: '+agoText(r.ago).toLowerCase()+'.';
+  link=drive().url+'?pay='+r.pay;copy.disabled=test.disabled=false;err.textContent=r.next?'This is a new link. Your old one keeps working until your shortcut uses this one.':fresh?'This is a new link. The old one stopped working.':'';last.textContent=r.ago===null?'Nothing has come in yet.':'Last one came in: '+agoText(r.ago).toLowerCase()+'.';
 }
 function driveSheet(){
   const d=drive(),link=h('input',{type:'url',value:'',placeholder:'https://script.google.com/…',autocomplete:'off',autocapitalize:'off',spellcheck:false}),err=h('p',{className:'err',role:'status'}),p=t=>h('p',{className:'why twin'},t);
