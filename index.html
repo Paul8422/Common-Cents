@@ -742,6 +742,15 @@ button.subtx{border:0;background:none;color:inherit;font:inherit;text-align:left
 .spots .spot{display:flex;align-items:center;gap:.8rem;padding:.5rem 0;border-bottom:1px solid var(--rowline)}.spots .spot:last-of-type{border:0}
 .spots .spot>span{flex:1;min-width:0;overflow-wrap:anywhere}.spots .spot small{display:block;color:var(--mute);font-size:.87rem}.spots .spot>b{white-space:nowrap}
 .spots .pickt{display:flex;gap:.4rem;margin:.2rem 0 .4rem}.spots .pickt button{flex:1;min-height:44px;border:0;border-radius:99px;background:var(--sel);color:var(--ink);font-weight:700}.spots .pickt button[aria-pressed=true]{background:var(--btn);color:var(--bt)}
+/* purchases waiting from Apple Pay */
+.ap{padding:1rem 1.1rem;margin:0 0 .8rem}#view .ap h3{margin:0 0 .1rem;padding:0;font-size:1.05rem;font-weight:800}
+.ap .it{padding:.65rem 0;border-bottom:1px solid var(--rowline)}.ap .it:last-child{border:0;padding-bottom:0}
+.ap .what{display:block;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:0;min-height:44px;border-radius:10px}
+.ap .what span{display:flex;justify-content:space-between;gap:.8rem;font-weight:800;font-size:1.08rem}.ap .what span b{white-space:nowrap}.ap .what span i{font-style:normal;min-width:0;overflow-wrap:anywhere}
+.ap small{display:block;color:var(--mute);font-size:.87rem;overflow-wrap:anywhere}.ap .dupe{color:var(--bad);font-weight:700;margin-top:.25rem}
+.ap .r2{display:flex;gap:.45rem;margin-top:.55rem}#view .ap .r2 button{min-height:44px;margin:0;border:0;border-radius:99px;font-weight:800;padding:0 1.05rem;background:var(--sel);color:var(--key);box-shadow:none;width:auto}
+#view .ap .r2 .choice{padding-right:2.1rem;flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .ap .r2 .a{background:var(--btn);color:var(--bt)}#view .ap .r2 .n{background:none;color:var(--mute);padding:0 .55rem}
+.steps{margin:.2rem 0 .9rem;padding-left:1.3rem}.steps li{margin:.45rem 0;line-height:1.4}
 </style>
 </head>
 <body>
@@ -1641,6 +1650,7 @@ function sync(leaving=false){
   const run=()=>syncNow(leaving),one=navigator.locks?navigator.locks.request('cc-sync',run):run();
   return syncBusy=Promise.resolve(one).catch(()=>'').then(bad=>{syncBusy=null;if(syncAgain){syncAgain=false;if(!bad)driveSoon()}return bad||''});
 }
+let paysHere=[]; // purchases the script is still holding for us
 async function syncNow(leaving){
   let settled=false;
   for(let n=0;n<6;n++){
@@ -1649,14 +1659,17 @@ async function syncNow(leaving){
     let stored=null;try{stored=JSON.parse(localStorage.getItem('jars2'))}catch(e){}
     if(stored&&!sameBudget({meta:{...stored.meta,undo:undefined,redo:undefined},tx:stored.tx},{meta:{...meta,undo:undefined,redo:undefined},tx})){if(!quiet()){driveSoon();return ''}showBudget(stored)}
     const s=syncState(),lost=!stored,text=sharedText(),base=s.base?JSON.parse(s.base):null,changed=!lost&&(!base||!sameBudget(JSON.parse(text),base)),id=uid()+uid();
+    const kept=base?[...(base.meta.payIn||[]).map(p=>p.id),...(base.meta.payDone||[])]:[],took=paysHere.filter(i=>kept.includes(i));
     const sent=(s.pend||[]).map(p=>p.id),asking=sent.length&&!settled,tell=Date.now()-devTold>6e4; // find out if an unanswered one arrived before sending more
     // remembered before it goes, in case it arrives but the answer doesn't
     if(changed&&!asking)setSync({pend:[...(s.pend||[]),{id,text}].slice(-4)});
-    const r=await askScript(drive().url,{key:s.key,rev:lost?-1:s.rev||0,sent,...(tell?{dev:device()}:{}),...(changed&&!asking?{text,id,name:backupName()}:{})},leaving);
+    const r=await askScript(drive().url,{key:s.key,rev:lost?-1:s.rev||0,sent,...(took.length?{took}:{}),...(tell?{dev:device()}:{}),...(changed&&!asking?{text,id,name:backupName()}:{})},leaving);
     if(syncState().key!==s.key)return '';
     if(r.code==='key'&&s.next){setSync({key:s.next,next:''});continue} // disconnecting the others worked, but the answer got lost
     if(r.bad){setSync({bad:r.bad,out:r.code||s.out||''});if(backing&&quiet())render();return r.bad}
     if(tell)devTold=Date.now();if(s.out)setSync({out:''});
+    paysHere=(r.pays||[]).map(p=>p.id);const came=!lost&&syncOn()&&quiet()&&r.pays&&r.text===undefined&&!r.empty&&takePays(r.pays); // while something is being typed, they wait for the next check
+    if(came)render();
     if(r.text===undefined){
       if(r.empty){setSync({rev:0,base:'',pend:[]});continue}
       if(asking){settled=true;continue} // the shared copy is gone from Drive: put it back
@@ -1669,7 +1682,7 @@ async function syncNow(leaving){
     const got=(syncState().pend||[]).filter(p=>(r.seen||[]).includes(p.id)).at(-1),from=got?JSON.parse(got.text):base,mine=JSON.parse(sharedText());
     const next=lost||from&&sameBudget(mine,from)?theirs:mixBudgets(from,mine,theirs);
     if(!sameBudget(mine,next)){showBudget(next);try{localStorage.setItem('jars2',JSON.stringify({meta,tx}))}catch(e){return ''}}
-    setSync({rev:r.rev,base:r.text,pend:[],at:Date.now(),bad:''});setRemind({next:inDays(14)});if(backing&&quiet())render();
+    setSync({rev:r.rev,base:r.text,pend:[],at:Date.now(),bad:''});setRemind({next:inDays(14)});if(r.pays&&takePays(r.pays))render();else if(backing&&quiet())render();
     if(sameBudget(next,theirs))return '';
   }
   driveSoon();return '';
@@ -1703,6 +1716,85 @@ async function joinSync(link,done){
   budgetSheet('Use the synced budget here?',h('p',{className:'why twin'},'It has '+n+(n===1?' transaction':' transactions')+' and '+v.meta.cats.length+' categories. It replaces the budget on this device, which has '+all().length+'. A copy of this one is kept under Automatic copies.'),btn('Use the synced budget',join,'go'),btn('Cancel',closePicker,'rm plainb'));
   return '';
 }
+// ---- purchases from Apple Pay: an iPhone shortcut sends what Wallet's notification says, and they wait here to be added
+// takes new ones into the budget, so every device shows them until one device adds or skips them
+function takePays(list){
+  const have=new Set([...(meta.payIn||[]).map(p=>p.id),...(meta.payDone||[])]),fresh=list.filter(p=>p&&typeof p.id==='string'&&!have.has(p.id)).map(p=>({id:p.id,at:+p.at||Date.now(),title:String(p.title||''),subtitle:String(p.subtitle||''),body:String(p.body||'')}));
+  if(!fresh.length)return false;
+  meta.payIn=[...(meta.payIn||[]),...fresh];save('meta');return true;
+}
+const waitingPays=()=>{const done=new Set(meta.payDone||[]);return (meta.payIn||[]).filter(p=>!done.has(p.id)).sort((a,b)=>a.at-b.at)};
+const MONEY=/(?:US)?\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*\.\d{2})\b(?:\s?USD)?/i,CARDISH=/\b(card|visa|mastercard|debit|credit|amex|american express|discover|checking|savings|apple pay|apple cash|wallet|wells fargo|active cash|autograph|barclays)\b|[•·*.]{2,}\s*\d{2,4}/i;
+// works out the place, amount and card. Wallet's wording can vary, so nothing is assumed about which line is which
+function readPay(p){
+  const parts=[p.subtitle,p.body,p.title].flatMap(x=>x.split(/\n+/)).map(x=>x.trim()).filter(Boolean),hit=[p.body,p.subtitle,p.title].map(x=>x.match(MONEY)).find(Boolean),whole=parts.join(' ');
+  const acctOfText=x=>{const k=nameKey(x);return meta.accounts.find(a=>(meta.payCards||{})[k]===a.id)||meta.accounts.find(a=>!isTrack(a.id)&&nameKey(a.name).length>3&&(k.includes(nameKey(a.name))||k.length>3&&nameKey(a.name).includes(k)))};
+  const isCard=x=>CARDISH.test(x)||!!(meta.payCards||{})[nameKey(x)];
+  let raw='';
+  for(const x of parts){const m=MONEY.test(x)&&x.match(/\b(?:at|to|from)\s+(.+?)(?=\s+(?:with|using|on|for|was)\b|[.,]?$)/i);const at=m?m[1].replace(MONEY,'').trim():'';if(at&&!isCard(at)){raw=at;break}}
+  if(!raw){const left=parts.map(x=>x.replace(MONEY,'').replace(/^[\s,.:;–—-]+|[\s,.:;–—-]+$/g,'').trim()).filter(Boolean);const filler=x=>/^(refund(ed)?|purchase|payment|transaction|approved|declined|pending|new transaction)$/i.test(x)||/^[\p{L} .'-]+,\s*[A-Z]{2}(\s+\d{5})?$/u.test(x);raw=left.find(x=>!isCard(x)&&!filler(x))||''}
+  const card=[p.title,p.subtitle,p.body].find(x=>x&&isCard(x)&&x!==raw&&!MONEY.test(x))||[p.title].find(x=>x&&x!==raw&&!MONEY.test(x))||'';
+  // tidy "SQ *SUGAR SHAK #0123" into "Sugar Shak", then use the name already in the budget when it's the same place
+  let name=raw.replace(/^(SQ|TST|SP|PY|PP|PAYPAL)\s?\*\s?/i,'').replace(/\s*#?\s?\d{3,}.*$/,'').replace(/[\s,]+(llc|inc|ltd|corp)\.?$/i,'').trim()||raw;if(name===name.toUpperCase())name=name.toLowerCase().replace(/(^|[\s&/-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+  const known=(meta.payNames||{})[nameKey(raw)];if(known)name=known;
+  const back=/\b(refund|refunded|returned)\b/i.test(whole),k=nameKey(name),past=all().filter(t=>t.payee&&!t.xfer&&!t.mkt&&!t.id.startsWith('start-')&&(back||t.amt<0)).sort((a,b)=>b.date.localeCompare(a.date));
+  const seen=k&&(past.find(t=>nameKey(t.payee)===k)||past.find(t=>{const o=nameKey(t.payee);return o.length>4&&k.startsWith(o)}));if(seen)name=seen.payee;
+  const cat=seen?past.find(t=>nameKey(t.payee)===nameKey(seen.payee)&&t.cat&&meta.cats.some(c=>c.id===t.cat&&!gone(c)))?.cat||'':'';
+  const amt=hit?cents(hit[1]||hit[2]):0,date=iso(new Date(p.at)),acct=(card&&acctOfText(card)||mainAcct()).id;
+  const twin=amt&&all().find(t=>Math.abs(t.amt)===amt&&(t.amt>0)===back&&!t.xfer&&Math.abs(Date.parse(t.date)-Date.parse(date))<=2*864e5);
+  return {raw,name,amt,date,card,acct,cat,back,twin,said:[p.title,p.subtitle,p.body].filter(Boolean).join(' · '),declined:/\bdeclined\b/i.test(whole)};
+}
+const payPick={}; // categories picked on the card before tapping Add
+function payOver(id){meta.payDone=[...(meta.payDone||[]),id].slice(-300);const done=new Set(meta.payDone);meta.payIn=(meta.payIn||[]).filter(p=>!done.has(p.id));delete payPick[id];save('meta')}
+function payAgain(p){meta.payDone=(meta.payDone||[]).filter(i=>i!==p.id);meta.payIn=[...(meta.payIn||[]).filter(x=>x.id!==p.id),p];save('meta');render()}
+// learns from a correction: what this place is called, and which account this card is
+function payLearn(p,d){
+  const x=readPay(p),n=nameKey(x.raw),c=nameKey(x.card);
+  if(n&&d.payee.trim()&&d.payee.trim()!==x.name)meta.payNames={...(meta.payNames||{}),[n]:d.payee.trim()};
+  if(c&&d.dir!==0&&d.acct!==x.acct)meta.payCards={...(meta.payCards||{}),[c]:d.acct};
+}
+function paySheetFor(p,x,cat){openSheet(null,{cur:x.amt,pad:!x.amt,dir:x.back?1:-1,date:x.date,payee:x.name,cat:cat||(x.back?'':null),acct:x.acct,picked:!!cat,pay:p})}
+function addPay(p,x,cat){
+  const t={id:p.id,date:x.date,payee:x.name,memo:'',amt:x.back?x.amt:-x.amt,cat,acct:x.acct};
+  if(all().some(y=>y.id===t.id)){payOver(p.id);return render()}
+  save('t-'+put(t));payOver(p.id);render();
+  brief('Added '+x.name+'.',()=>{const y=all().find(z=>z.id===t.id);if(y)save('t-'+drop(y));payAgain(p)});
+}
+function payCard(show){
+  const list=waitingPays();if(!list.length)return '';
+  const cats=meta.cats.filter(c=>!gone(c));
+  return h('section',{className:'card ap'},h('h3',{},list.length>1?list.length+' new from Apple Pay':'New from Apple Pay'),...list.slice(0,6).map(p=>{
+    const x=readPay(p),day=x.date===iso(new Date())?'Today':shortDay(x.date),time=new Date(p.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}),acct=meta.accounts.find(a=>a.id===x.acct)?.name||'',cat=payPick[p.id]??x.cat;
+    const skip=btn('Skip',()=>{payOver(p.id);render();brief('Skipped '+(x.name||'it')+'.',()=>payAgain(p))},'n');skip.ariaLabel='Skip '+(x.name||'this one');
+    const what=btn('',()=>paySheetFor(p,x,payPick[p.id]??x.cat),'what');what.ariaLabel='Change '+(x.name||'this one');
+    const odd=!x.amt||!x.name||x.declined;
+    what.append(h('span',{},h('i',{},x.name||'Not sure where'),h('b',{},x.amt?(x.back?'+':'')+show(x.amt):'')),h('small',{},day+', '+time+' · '+acct+(x.back?' · refund':'')),odd?h('small',{},(x.declined?'It may have been declined. ':'')+'Wallet said: '+x.said):'');
+    const pick=select([['',cats.length?'Pick a category':'No categories'],...cats.map(c=>[c.id,c.name])],cat,'Category');pick.onchange=()=>{payPick[p.id]=pick.value};
+    const add=btn(x.amt&&x.name?'Add':'Fill in',()=>{
+      if(!x.amt||!x.name)return paySheetFor(p,x,pick.value);
+      if(pick.value||isTrack(x.acct))return addPay(p,x,pick.value);
+      chooseOne('Category for '+x.name,cats.map(c=>[c.id,c.name]),'',v=>addPay(p,x,v));
+    },'a');add.ariaLabel=add.textContent+' '+(x.name||'this one');
+    return h('div',{className:'it'},what,x.twin?h('small',{className:'dupe'},'You may have added this already: '+x.twin.payee+', '+shortDay(x.twin.date)):'',h('div',{className:'r2'},pick,skip,add));
+  }),list.length>6?h('small',{style:'padding-top:.6rem'},'And '+(list.length-6)+' more after these'):'');
+}
+// where the shortcut's private link comes from
+async function appleSheet(fresh){
+  const err=h('p',{className:'err',role:'status'},'Getting your link…'),last=h('p',{className:'why twin'},''),copy=btn('Copy shortcut link',async()=>{try{await navigator.clipboard.writeText(link);err.textContent='Copied. Paste it in the Shortcuts app.'}catch(e){err.replaceChildren(h('input',{value:link,readOnly:true,ariaLabel:'Shortcut link',onfocus:e=>e.target.select()}))}},'go');let link='';copy.disabled=true;
+  // goes the same way a real one does, except for the phone's own part
+  const test=btn('Send a test purchase',async()=>{
+    test.disabled=true;err.textContent='Sending…';const r=await askScript(link,{title:'Test card',subtitle:'Test purchase',body:'$1.00'});test.disabled=false;if(r.bad)return err.textContent=r.bad;
+    closePicker();backing=false;tab='Budget';month=thisMonth();render();await sync();brief(waitingPays().length?'It works! Tap Skip on the test one.':'Sent. It will show up here in a minute.');
+  },'go two');test.disabled=true;
+  const b=t=>h('b',{},t),li=(...k)=>h('li',{},...k);
+  budgetSheet('Apple Pay purchases',h('p',{className:'why twin'},'Your iPhone can send what you buy here, to wait until you tap Add. Set it up once in the Shortcuts app.'),err,copy,last,
+    h('ol',{className:'steps'},li('In your shortcut, search for ',b('Get Contents of URL'),' and add it.'),li('Paste the link where it says ',b('URL'),'.'),li('Tap the arrow next to it. Set Method to ',b('POST'),' and Request Body to ',b('JSON'),'.'),li('Tap ',b('Add new field > Text'),' three times. Name them ',b('title'),', ',b('subtitle'),' and ',b('body'),'.'),li('Next to each one, put the matching ',b('Title'),', ',b('Subtitle'),' or ',b('Body'),' from Shortcut Input.')),
+    h('p',{className:'why twin'},'The link can only add purchases. It can’t show your budget. Still, keep it private.'),
+    test,btn('Make a new link',()=>appleSheet(true),'rm'),btn('Back',()=>{closePicker();driveSheet()},'rm plainb'));
+  const r=await askScript(drive().url,{op:'paylink',key:syncState().key,pay:newKey(),fresh:!!fresh});if(!err.isConnected)return;
+  if(r.bad)return err.textContent=r.old?'Update your Google script first. Then open this again.':r.bad;
+  link=drive().url+'?pay='+r.pay;copy.disabled=test.disabled=false;err.textContent=fresh?'This is a new link. The old one stopped working.':'';last.textContent=r.ago===null?'Nothing has come in yet.':'Last one came in: '+agoText(r.ago).toLowerCase()+'.';
+}
 function driveSheet(){
   const d=drive(),link=h('input',{type:'url',value:'',placeholder:'https://script.google.com/…',autocomplete:'off',autocapitalize:'off',spellcheck:false}),err=h('p',{className:'err',role:'status'}),p=t=>h('p',{className:'why twin'},t);
   const busy=async(b,wait,fn)=>{b.disabled=true;err.textContent=wait;const bad=await fn();b.disabled=false;err.textContent=bad;return !bad};
@@ -1711,7 +1803,7 @@ function driveSheet(){
     const box=h('div',{}),off=btn('Disconnect all other devices',disconnectSheet,'rm');off.hidden=true;
     const go=btn('Sync now',async()=>{if(await busy(go,'Syncing…',async()=>{closePicker();return sync()})){render();brief('Synced.')}else driveSheet()},'go');
     const copy=btn('Copy sync link for another device',async()=>{const t=d.url+'#'+syncState().key;try{await navigator.clipboard.writeText(t);err.textContent='Copied. On the other device, paste it in Backup > Google Drive.'}catch(e){err.replaceChildren(h('input',{value:t,readOnly:true,ariaLabel:'Sync link',onfocus:e=>e.target.select()}))}},'go two');
-    budgetSheet('Google Drive',p(driveNote()),h('b',{},'Your devices'),box,err,go,copy,h('p',{className:'why twin',style:'padding-top:.7rem'},'Anyone with the sync link can see and change your budget, so keep it private.'),btn('Turn off on this device',()=>{askScript(d.url,{op:'leave',key:syncState().key,dev:device()});devTold=0;setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'),off);
+    budgetSheet('Google Drive',p(driveNote()),h('b',{},'Your devices'),box,err,go,copy,h('p',{className:'why twin',style:'padding-top:.7rem'},'Anyone with the sync link can see and change your budget, so keep it private.'),btn('Apple Pay purchases',()=>appleSheet(),'go two'),btn('Turn off on this device',()=>{askScript(d.url,{op:'leave',key:syncState().key,dev:device()});devTold=0;setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'),off);
     deviceList(box,off);return;
   }
   if(d.url&&out!=='key'){
@@ -2137,7 +2229,7 @@ function budget(){
   return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),monthBtn,Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
     menuOpen?h('div',{className:'mscrim',onclick:()=>{menuOpen=false;render()}}):'',
     panel&&h('div',{className:'menuat'},panel),
-    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':wrapCard(),pad_||month!==thisMonth()?'':dueCard(show),planBar(),
+    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':wrapCard(),pad_||month!==thisMonth()?'':dueCard(show),planBar(),pad_||month!==thisMonth()?'':payCard(show),
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
       const names=[...new Set(plan.map(p=>catOf(p.id).name))];
@@ -2486,13 +2578,14 @@ function drawSheet(){
     if((d.dir===-1||(xf&&isLoan(d.to)))&&!d.cat&&!isTrack(d.acct)&&!editing?.id.startsWith('start-')){drawSheet();return alertIn('Choose a category.')}
     d.ownSub=editing?.sub;const twin=ok===true||xf?null:subTwin(d,editing?.sub);if(twin)return twinSheet(twin,d,x=>saveIt(true,x));
     const usual=once?.amt,sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
+    if(d.pay)payLearn(d.pay,d);
     if(d.cat==='_rta')d.cat='';
     const touched=new Set((editing?legs(editing):[]).map(drop)),base={date:d.date,payee:d.payee.trim(),memo:d.memo.trim()};
     if(xf){
       const x=uid(),mixed=isTrack(d.acct)!==isTrack(d.to);
       [[d.acct,-v],[d.to,v]].forEach(([acct,amt])=>touched.add(put({...base,id:uid(),xfer:x,payee:'Transfer',amt,acct,cat:mixed&&!isTrack(acct)?d.cat:''})));
-    }else touched.add(put({...base,id:editing?editing.id:uid(),amt:v,cat:isTrack(d.acct)?'':d.cat,acct:d.acct,...(editing?.mkt&&isTrack(d.acct)?{mkt:true}:{}),...(sub?{sub}:{}),...(editing?.split&&v>0?{split:editing.split,tax:taxOf(editing),logged:editing.logged||false}:{})}));
-    touched.forEach(m=>save('t-'+m));closeSheet();
+    }else touched.add(put({...base,id:editing?editing.id:d.pay&&!all().some(t=>t.id===d.pay.id)?d.pay.id:uid(),amt:v,cat:isTrack(d.acct)?'':d.cat,acct:d.acct,...(editing?.mkt&&isTrack(d.acct)?{mkt:true}:{}),...(sub?{sub}:{}),...(editing?.split&&v>0?{split:editing.split,tax:taxOf(editing),logged:editing.logged||false}:{})}));
+    touched.forEach(m=>save('t-'+m));if(d.pay)payOver(d.pay.id);closeSheet();
   };
   const alertIn=t=>{el.querySelector('.msg').textContent=t};
   const foot=()=>[btn(editing?'Save changes':'Add transaction',()=>saveIt(),'on'),
@@ -2610,7 +2703,7 @@ function register(){
   return [h('div',{className:'head'},h('h1',{},'Transactions'),h('div',{className:'acctbtns'},choose,eye)),
     hero(which,sum(all().filter(t=>!acctView||t.acct===acctView).map(t=>t.amt))),
     h('div',{className:'row'},h('input',{placeholder:'Search',value:find,oninput:ev=>{find=ev.target.value;fill()}})),
-    picked?h('div',{className:'row'},every):find?'':dueCard(show),
+    picked?h('div',{className:'row'},every):find?'':payCard(show),find?'':dueCard(show),
     list,
     picked?bar:btn('+ Transaction',()=>openSheet(),'fab')];
 }
