@@ -1733,7 +1733,14 @@ async function joinSync(link,done){
 function takePays(list){
   const have=new Set([...(meta.payIn||[]).map(p=>p.id),...(meta.payDone||[])]),fresh=list.filter(p=>p&&typeof p.id==='string'&&!have.has(p.id)).map(p=>({id:p.id,at:+p.at||Date.now(),title:String(p.title||''),subtitle:String(p.subtitle||''),body:String(p.body||'')}));
   if(!fresh.length)return false;
-  meta.payIn=[...(meta.payIn||[]),...fresh];save('meta');return true;
+  meta.payIn=[...(meta.payIn||[]),...fresh];settleHolds();save('meta');return true;
+}
+// gas pumps send $0 first, and the real price once you're done. The real one takes the $0 one's place
+function settleHolds(){
+  const list=waitingPays().map(p=>({p,x:readPay(p)})),same=(a,b)=>{a=nameKey(a);b=nameKey(b);return !!a&&!!b&&(a===b||Math.min(a.length,b.length)>3&&(a.startsWith(b)||b.startsWith(a)))};
+  const over=list.filter(a=>a.x.hold&&list.some(b=>b.x.amt>0&&!b.x.back&&same(a.x.name,b.x.name)&&b.p.at>=a.p.at-12e4&&b.p.at<=a.p.at+864e5)).map(a=>a.p.id);
+  if(!over.length)return;
+  meta.payDone=[...(meta.payDone||[]),...over].slice(-300);meta.payIn=meta.payIn.filter(p=>!over.includes(p.id));
 }
 const waitingPays=()=>{const done=new Set(meta.payDone||[]);return (meta.payIn||[]).filter(p=>!done.has(p.id)).sort((a,b)=>a.at-b.at)};
 const MONEY=/(?:US)?\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*\.\d{2})\b(?:\s?USD)?/i,CARDISH=/\b(card|visa|mastercard|debit|credit|amex|american express|discover|checking|savings|apple pay|apple cash|wallet|wells fargo|active cash|autograph|barclays)\b|[•·*.]{2,}\s*\d{2,4}/i;
@@ -1754,7 +1761,7 @@ function readPay(p){
   const cat=seen?past.find(t=>nameKey(t.payee)===nameKey(seen.payee)&&t.cat&&meta.cats.some(c=>c.id===t.cat&&!gone(c)))?.cat||'':'';
   const amt=hit?cents(hit[1]||hit[2]):0,date=iso(new Date(p.at)),acct=(card&&acctOfText(card)||mainAcct()).id;
   const twin=amt&&all().find(t=>Math.abs(t.amt)===amt&&(t.amt>0)===back&&!t.xfer&&Math.abs(Date.parse(t.date)-Date.parse(date))<=2*864e5);
-  return {raw,name,amt,date,card,acct,cat,back,twin,said:[p.title,p.subtitle,p.body].filter(Boolean).join(' · '),declined:/\bdeclined\b/i.test(whole)};
+  return {raw,name,amt,hold:!!hit&&!amt,date,card,acct,cat,back,twin,said:[p.title,p.subtitle,p.body].filter(Boolean).join(' · '),declined:/\bdeclined\b/i.test(whole)};
 }
 const payPick={}; // categories picked on the card before tapping Add
 function payOver(id){meta.payDone=[...(meta.payDone||[]),id].slice(-300);const done=new Set(meta.payDone);meta.payIn=(meta.payIn||[]).filter(p=>!done.has(p.id));delete payPick[id];save('meta')}
@@ -1779,8 +1786,8 @@ function payCard(show){
     const x=readPay(p),day=x.date===iso(new Date())?'Today':shortDay(x.date),time=new Date(p.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}),acct=meta.accounts.find(a=>a.id===x.acct)?.name||'',cat=payPick[p.id]??x.cat;
     const skip=btn('Skip',()=>{payOver(p.id);render();brief('Skipped '+(x.name||'it')+'.',()=>payAgain(p))},'n');skip.ariaLabel='Skip '+(x.name||'this one');
     const what=btn('',()=>paySheetFor(p,x,payPick[p.id]??x.cat),'what');what.ariaLabel='Change '+(x.name||'this one');
-    const odd=!x.amt||!x.name||x.declined;
-    what.append(h('span',{},h('i',{},x.name||'Not sure where'),h('b',{},x.amt?(x.back?'+':'')+show(x.amt):'')),h('small',{},day+', '+time+' · '+acct+(x.back?' · refund':'')),odd?h('small',{},(x.declined?'It may have been declined. ':'')+'Wallet said: '+x.said):'');
+    const odd=!x.amt&&!x.hold||!x.name||x.declined;
+    what.append(h('span',{},h('i',{},x.name||'Not sure where'),h('b',{},x.amt?(x.back?'+':'')+show(x.amt):x.hold?show(0):'')),h('small',{},day+', '+time+' · '+acct+(x.back?' · refund':'')),x.hold?h('small',{},'Waiting for the final price. If it doesn’t come in, tap Fill in.'):'',odd?h('small',{},(x.declined?'It may have been declined. ':'')+'Wallet said: '+x.said):'');
     const pick=select([['',cats.length?'Pick a category':'No categories'],...cats.map(c=>[c.id,c.name])],cat,'Category');pick.onchange=()=>{payPick[p.id]=pick.value};
     const add=btn(x.amt&&x.name?'Add':'Fill in',()=>{
       if(!x.amt||!x.name)return paySheetFor(p,x,pick.value);
