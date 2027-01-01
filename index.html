@@ -735,6 +735,13 @@ input.amton{outline:3px solid var(--key);outline-offset:1px}
 .wu .kept{font-size:min(2.5rem,11vw);font-weight:800;letter-spacing:-.03em;line-height:1.2}
 .wu .tri{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.4rem;margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--rowline)}.wu .tri b{display:block;font-size:min(1.02rem,4.1vw);font-variant-numeric:tabular-nums}
 .wcard{display:flex;align-items:center;justify-content:space-between;gap:.8rem}#view .wcard h3{margin:0}.wcard button{background:var(--btn);color:var(--bt);border:0;border-radius:99px;font-weight:800;padding:.5rem 1.2rem;min-height:44px;flex:none}
+/* money put in for a subscription can be tapped twice to take it back */
+button.subin,button.subtx{-webkit-tap-highlight-color:transparent}button.subin{border:0;background:none;color:var(--mute);font:inherit;font-weight:800;touch-action:manipulation}button.subin.sure{background:var(--btn);color:var(--bt)}
+button.subtx{border:0;background:none;color:inherit;font:inherit;text-align:left;padding:0;min-height:44px;flex:1;min-width:0;touch-action:manipulation;border-radius:10px}
+/* reports: places bought from the most */
+.spots .spot{display:flex;align-items:center;gap:.8rem;padding:.5rem 0;border-bottom:1px solid var(--rowline)}.spots .spot:last-of-type{border:0}
+.spots .spot>span{flex:1;min-width:0;overflow-wrap:anywhere}.spots .spot small{display:block;color:var(--mute);font-size:.87rem}.spots .spot>b{white-space:nowrap}
+.spots .pickt{display:flex;gap:.4rem;margin:.2rem 0 .4rem}.spots .pickt button{flex:1;min-height:44px;border:0;border-radius:99px;background:var(--sel);color:var(--ink);font-weight:700}.spots .pickt button[aria-pressed=true]{background:var(--btn);color:var(--bt)}
 </style>
 </head>
 <body>
@@ -997,13 +1004,21 @@ function subSheet(c,msg=''){
   const days=l=>mon+' '+l.map(d=>Number(d.slice(8))).join(', '),full=d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',...(d.slice(0,4)===month.slice(0,4)?{}:{year:'numeric'})});
   const again=t=>{const top=$('picker').querySelector('.in')?.scrollTop||0;render();subSheet(c,t);const p=$('picker');p.style.animation=p.firstChild.style.animation='none';p.querySelector('.in').scrollTop=top};
   // f is what each one has after this, so the money stays with the one that was tapped
-  const put_=(v,f)=>{
+  const put_=(v,f,t='')=>{
     const n=(meta.undo||[]).at(-1),was=meta.subFill||{};
     record('Subscriptions',()=>assign(c.id,assigned(c.id,month)+v));
     const keep=Object.fromEntries(Object.entries(was).filter(([m])=>m>=addMonths(thisMonth(),-13)));
     meta.subFill={...keep,[month]:{...(was[month]||{}),...(f||fillOf(c,month).f)}};
     const last=(meta.undo||[]).at(-1);if(last&&last!==n)last.fill=[was,meta.subFill];
-    save('meta');again('');
+    save('meta');again(t);
+  };
+  // what can come back out: not what already paid for something this month, and never more than the category still has
+  const canTake=p=>p.x.every==='y'&&p.paid.length?0:Math.max(0,Math.min(available(c.id,month),w.f[p.x.id]-(p.x.every==='y'?0:sum(p.paid.map(t=>-t.amt)))));
+  const takeBack_=(p,v)=>put_(-v,{...w.f,[p.x.id]:w.f[p.x.id]-v},assigned(c.id,month)-v>=w.done?show(v)+' went back. '+p.x.name+' is still covered by extra money in '+c.name+'.':'');
+  // the first tap asks, the second one does it. Tapping anything else cancels
+  const twice=(b,ask,rest,go)=>{
+    let on=false;const off=e=>{if(b.isConnected&&b.contains(e.target))return;on=false;document.removeEventListener('click',off,true);if(b.isConnected)rest()};
+    b.onclick=()=>{if(on){document.removeEventListener('click',off,true);return go()}on=true;ask();document.addEventListener('click',off,true)};return b;
   };
   const note=p=>{
     const paid=p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',y=saved[p.x.id],k=p.items.filter(i=>w.f[p.x.id]>=i.to).length,n=p.items.length,due=nextDue(p.x,p.next);
@@ -1015,9 +1030,17 @@ function subSheet(c,msg=''){
   const row=p=>{
     const id=p.x.id,next=p.items.find(i=>w.f[id]<i.to),y=saved[id],text=h('span',{},p.x.name,h('small',{},note(p)),y?h('div',{className:'prog',ariaHidden:'true'},h('i',{style:'width:'+(hidden?0:Math.min(100,Math.round(y.saved/p.x.amt*100)))+'%'})):'');
     if(old||!p.total)return h('div',{className:'subrow'},text,p.total||old?h('b',{},show(p.total)):'');
-    if(!next)return h('div',{className:'subrow'},text,h('span',{className:'subin',ariaLabel:show(p.total)+' is in'},'✓ '+show(p.total)));
+    const back=canTake(p);
+    if(!next){
+      const says='✓ '+show(p.total);if(!back)return h('div',{className:'subrow'},text,h('span',{className:'subin',ariaLabel:show(p.total)+' is in'},says));
+      const t=h('button',{type:'button',className:'subin',ariaLabel:show(p.total)+' is in for '+p.x.name+'. Tap twice to take it back'},says);
+      return h('div',{className:'subrow'},text,twice(t,()=>{t.textContent=back<p.total?'Take '+show(back)+'?':'Take back?';t.classList.add('sure');t.ariaLabel='Tap again to put '+show(back)+' back in Ready to assign'},()=>{t.textContent=says;t.classList.remove('sure')},()=>takeBack_(p,back)));
+    }
     const v=next.to-w.f[id],b=btn('+ '+show(v),()=>v>free?again(free>0?'You only have '+show(free)+' ready to assign.':'There’s nothing ready to assign right now.'):put_(v,{...w.f,[id]:next.to}),'subadd');
-    b.ariaLabel='Add '+show(v)+' for '+p.x.name;return h('div',{className:'subrow'},text,b);
+    b.ariaLabel='Add '+show(v)+' for '+p.x.name;if(!back)return h('div',{className:'subrow'},text,b);
+    // only some of its payments are in: tapping the name does the same thing
+    const small=text.querySelector('small'),was=small.textContent,t=h('button',{type:'button',className:'subtx',ariaLabel:p.x.name+', '+was+'. Tap twice to take back '+show(back)},...text.childNodes);
+    return h('div',{className:'subrow'},twice(t,()=>{small.textContent='Tap again to take back '+show(back)},()=>{small.textContent=was},()=>takeBack_(p,back)),b);
   };
   budgetSheet(c.name,
     old?'':h('p',{className:'subsum'},name+': '+show(w.done)+' of '+show(w.total)+' put in'),
@@ -1994,6 +2017,7 @@ const HELP=[
 ['See and organize',[
   ['reports','Reports','Read your reports','Where your money goes',[
     '**Spending Breakdown** shows which categories you spent the most on.',
+    '**Top Places** shows who you pay most often. Subscriptions aren’t counted.',
     '**Income vs. Spending** compares what came in with what went out.',
     '**Net Worth** is what you have minus what you owe.',
     '**Age of Money** is about how many days your money sits before you spend it. Higher is better.',
@@ -3006,6 +3030,7 @@ function wrapCard(){
   const m=addMonths(thisMonth(),-1);if(+iso(new Date()).slice(8)>14||(meta.wrapSeen||'')>=m||!wrapOf(m).any)return '';
   return h('section',{className:'card wu wcard'},h('div',{},h('h3',{},wrapName(m)+' is done'),h('small',{},'See how the month went.')),btn('Wrap-up',()=>openWrap(m)));
 }
+let spotsAll=false; // Top Places: one month, or the last six
 function reports(){
   const tx_=k=>(tx[k]||[]).filter(t=>inReports(t.acct)),shownA=meta.accounts.filter(a=>inReports(a.id));
   const which=btn('',reportAccounts,'catbtn');which.append(h('span',{},shownA.length===meta.accounts.length?'All accounts':shownA.length<3?shownA.map(a=>a.name).join(' and '):shownA.length+' of '+meta.accounts.length+' accounts'));which.ariaLabel='Choose accounts for Reports: '+which.textContent;
@@ -3028,6 +3053,13 @@ function reports(){
     h('div',{className:'split'},...top.map((a,i)=>h('div',{style:'background:'+colors[i]+';flex:'+a[1]}))),
     ...(top.length?top.map((a,i)=>line(a[0],show(a[1]),colors[i])):[h('p',{},'No categorized spending this month.')]));
 
+  // how often each place was paid. Subscriptions charge by themselves, so they don't count as going somewhere
+  const subbed=t=>t.sub||(meta.subs||[]).some(x=>t.cat===x.cat&&nameKey(x.name)===nameKey(t.payee)),places=new Map(),today_=iso(new Date());
+  (spotsAll?months:[month]).flatMap(tx_).filter(t=>t.cat&&t.amt<0&&!t.xfer&&!t.mkt&&t.payee&&t.date<=today_&&!subbed(t)).sort((a,b)=>a.date.localeCompare(b.date)).forEach(t=>{const k=nameKey(t.payee)||t.payee,p=places.get(k)||{n:0,v:0};p.n++;p.v-=t.amt;p.name=t.payee;places.set(k,p)});
+  const spots=[...places.values()].filter(p=>p.n>=(spotsAll?3:2)).sort((a,b)=>b.n-a.n||b.v-a.v).slice(0,5),seg=(label,all_)=>{const b=btn(label,()=>{spotsAll=all_;render()});b.ariaPressed=String(spotsAll===all_);return b};
+  const often=card('Top Places',h('div',{className:'pickt',role:'group',ariaLabel:'Time shown'},seg(name(month),false),seg('Last 6 months',true)),
+    ...(spots.length?spots.map(p=>h('div',{className:'spot'},h('span',{},p.name,h('small',{},show(p.v)+', about '+show(Math.round(p.v/p.n))+' each time')),h('b',{},p.n+' times'))):[h('p',{},'Places you go '+(spotsAll?'3 times or more':'more than once')+' will show up here.')]));often.classList.add('spots');
+
   const inc=months.map(k=>sum(tx_(k).filter(t=>income(t)&&t.amt>0&&!t.xfer&&!t.id.startsWith('start-')).map(t=>t.amt))),out=months.map(spent),most=Math.max(1,...inc,...out);
   const diff=sum(inc)-sum(out);
   const versus=card('Income vs. Spending',h('b',{},!sum(inc)&&!sum(out)?'No income or spending yet.':diff>0?'On average, you’re spending less than you make.':diff<0?'On average, you’re spending more than you make.':'On average, you’re breaking even.'),
@@ -3043,7 +3075,7 @@ function reports(){
   const money_=card('Age of Money',h('div',{className:'big'},age[5]==null?'Not enough data':age[5]+(age[5]===1?' Day':' Days')),
     h('div',{},'How long money sits before you spend it.'),
     chart('Age of money for six months','<polygon fill="var(--c2)" points="25,100 '+ys.map((v,i)=>x(i)+','+v).join(' ')+' 275,100"/>'+dots(ys)));
-  return [h('div',{className:'head'},h('h1',{},'Reports'),eye),monthBar(),h('div',{className:'row'},which),month<thisMonth()&&wrapOf(month).any?h('section',{className:'card wu wcard'},h('h3',{},wrapName(month)+' wrap-up'),btn('Open',()=>openWrap(month))):'',breakdown,versus,net,money_];
+  return [h('div',{className:'head'},h('h1',{},'Reports'),eye),monthBar(),h('div',{className:'row'},which),month<thisMonth()&&wrapOf(month).any?h('section',{className:'card wu wcard'},h('h3',{},wrapName(month)+' wrap-up'),btn('Open',()=>openWrap(month))):'',breakdown,often,versus,net,money_];
 }
 // Oldest money is spent first; the age is the average over the last 10 purchases.
 function ages(months){
