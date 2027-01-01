@@ -715,6 +715,8 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .payrow{display:flex;align-items:center;justify-content:space-between;gap:.8rem;width:100%;min-height:60px;margin:.8rem 0;text-align:left;font-weight:400;color:var(--ink)}.payrow small{display:block;color:var(--mute);font-size:.86rem}.payrow b{color:var(--key)}
 .twin{margin:0 0 .8rem .2rem!important;text-align:left}.twinb{display:block;width:100%;min-height:62px;margin:0 0 .6rem;padding:.6rem 1rem;text-align:left;border:1px solid var(--edge);border-radius:20px;background:var(--card);color:var(--ink);font-weight:800}.twinb small{display:block;margin-top:.1rem;font-weight:400;color:var(--mute);font-size:.88rem}
 .pick .go.two{margin-top:.6rem;background:var(--sel);color:var(--key)}.mores{display:flex;flex-direction:column;align-items:center;gap:.2rem}
+.dv{display:flex;align-items:center;gap:.7rem;padding:.7rem 0;border:0;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;font-weight:700;width:100%;text-align:left}
+.dv i{width:.6rem;height:.6rem;border-radius:9px;background:#8a97a3;flex:none}.dv.live i{background:#22a06b}.dv span{flex:1;min-width:0;overflow-wrap:anywhere}.dv small{font-weight:600;opacity:.75;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -1550,8 +1552,43 @@ async function askScript(url,body,leaving){
     let v=null;try{v=JSON.parse(await res.text())}catch(e){}
     if(!v)return {bad:'The link opened, but it isn’t the backup script. Check that “Who has access” is set to Anyone.'};
     if(v.ok)return v;
-    return {bad:v.code==='key'?'This device isn’t connected anymore. Copy a new sync link from your other device.':v.code==='new'?'Sync isn’t set up yet. Turn it on from your main device first.':/Not a backup/.test(v.error||'')&&v.rev===undefined?'Your Google script needs to be updated before it can sync.':'Google said: '+(v.error||'something went wrong')+'.',code:v.code};
+    return {bad:v.code==='key'?'This device isn’t connected anymore. Copy a new sync link from your other device.':v.code==='new'?'Sync isn’t set up yet. Turn it on from your main device first.':/Not a backup/.test(v.error||'')&&v.rev===undefined?'Your Google script needs to be updated before it can sync.':'Google said: '+(v.error||'something went wrong')+'.',code:v.code,old:/Not a backup/.test(v.error||'')};
   }catch(e){return {bad:navigator.onLine===false?'You’re offline. It will sync when you’re back.':'Couldn’t reach Google Drive. It will try again soon.'}}finally{clearTimeout(timer)}
+}
+// this device's own name in the list of connected devices. Kept here only, never in the budget
+const VKEY='cc-device',deviceKind=()=>{const u=navigator.userAgent,app=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  const k=/iPhone/.test(u)?'iPhone':/iPad/.test(u)||/Macintosh/.test(u)&&navigator.maxTouchPoints>1?'iPad':/Android/.test(u)?'Android':'';
+  return k?k+(app?'':' browser'):/Macintosh/.test(u)?'Mac':/Windows/.test(u)?'Windows PC':/CrOS/.test(u)?'Chromebook':'Computer'};
+function device(name){
+  let v={};try{v=JSON.parse(localStorage.getItem(VKEY))||{}}catch(e){}
+  if(!v.id||name){v={id:v.id||uid()+uid(),name:name||deviceKind()};try{localStorage.setItem(VKEY,JSON.stringify(v))}catch(e){}}
+  return v;
+}
+let devTold=0; // the script hears which device this is about once a minute, not at every check
+const agoText=ms=>{const m=Math.floor(ms/6e4),H=Math.floor(m/60);return m<3?'Now':m<60?m+' minutes ago':H<24?H+(H===1?' hour ago':' hours ago'):new Date(Date.now()-ms).toLocaleDateString(undefined,{month:'short',day:'numeric'})};
+// fills in the list of connected devices once Google answers
+async function deviceList(box,off){
+  const me=device(),row=(x,mine)=>{const kids=[h('i',{}),h('span',{},x.name+(mine?' (this one)':'')),h('small',{},mine?'Rename':agoText(x.ago))];return mine?h('button',{type:'button',className:'dv live',onclick:nameSheet},...kids):h('div',{className:'dv'+(x.ago<18e4?' live':'')},...kids)};
+  box.replaceChildren(row(me,true),h('p',{className:'why twin'},'Looking for your other devices…'));
+  const key=syncState().key,r=await askScript(drive().url,{op:'devices',key,dev:me});if(!box.isConnected)return;
+  if(r.bad)return box.replaceChildren(row(me,true),h('p',{className:'why twin'},r.old?'Update your Google script to see your other devices here.':r.bad));
+  const rest=r.devices.filter(x=>x.id!==me.id).sort((a,b)=>a.ago-b.ago);off.hidden=false;
+  box.replaceChildren(row(me,true),...rest.map(x=>row(x)),h('p',{className:'why twin',style:'padding-top:.7rem'},rest.length?'See one you don’t know? Disconnect them all, then connect yours again with a new link.':'No other devices have synced yet.'));
+}
+function nameSheet(){
+  const i=h('input',{value:device().name,maxLength:30,autocomplete:'off'}),go=btn('Save',()=>{const v=i.value.trim();if(!v)return i.focus();device(v);closePicker();driveSheet()},'go');
+  budgetSheet('Name this device',h('label',{},'Name',i),go,btn('Cancel',()=>{closePicker();driveSheet()},'rm plainb'));$('picker').enter_=()=>go.click();
+}
+const newKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+// a new key for this device, so every other one is turned away. The new key is remembered first, in case the answer gets lost
+async function disconnectAll(){
+  const s=syncState(),next=s.next||newKey();setSync({next});
+  const r=await askScript(drive().url,{op:'disconnect',key:s.key,next,dev:device()});if(r.bad)return r.bad;
+  setSync({key:next,next:'',bad:'',out:''});sync();return '';
+}
+function disconnectSheet(){
+  const err=h('p',{className:'err',role:'status'}),go=btn('Disconnect all others',async()=>{go.disabled=true;err.textContent='Disconnecting…';const bad=await disconnectAll();go.disabled=false;if(bad)return err.textContent=bad;closePicker();driveSheet();brief('Disconnected. Copy the new sync link for your other devices.')},'go bad');
+  budgetSheet('Disconnect all other devices?',h('p',{className:'why twin'},'This one stays connected. The others stop syncing until you give them a new sync link, and the old link stops working.'),h('p',{className:'why twin'},'They still have the budget they already saved.'),err,go,btn('Cancel',()=>{closePicker();driveSheet()},'rm plainb'));
 }
 let syncBusy=null,syncAgain=false;
 function sync(leaving=false){
@@ -1568,12 +1605,14 @@ async function syncNow(leaving){
     let stored=null;try{stored=JSON.parse(localStorage.getItem('jars2'))}catch(e){}
     if(stored&&!sameBudget({meta:{...stored.meta,undo:undefined,redo:undefined},tx:stored.tx},{meta:{...meta,undo:undefined,redo:undefined},tx})){if(!quiet()){driveSoon();return ''}showBudget(stored)}
     const s=syncState(),lost=!stored,text=sharedText(),base=s.base?JSON.parse(s.base):null,changed=!lost&&(!base||!sameBudget(JSON.parse(text),base)),id=uid()+uid();
-    const sent=(s.pend||[]).map(p=>p.id),asking=sent.length&&!settled; // find out if an unanswered one arrived before sending more
+    const sent=(s.pend||[]).map(p=>p.id),asking=sent.length&&!settled,tell=Date.now()-devTold>6e4; // find out if an unanswered one arrived before sending more
     // remembered before it goes, in case it arrives but the answer doesn't
     if(changed&&!asking)setSync({pend:[...(s.pend||[]),{id,text}].slice(-4)});
-    const r=await askScript(drive().url,{key:s.key,rev:lost?-1:s.rev||0,sent,...(changed&&!asking?{text,id,name:backupName()}:{})},leaving);
+    const r=await askScript(drive().url,{key:s.key,rev:lost?-1:s.rev||0,sent,...(tell?{dev:device()}:{}),...(changed&&!asking?{text,id,name:backupName()}:{})},leaving);
     if(syncState().key!==s.key)return '';
-    if(r.bad){setSync({bad:r.bad});if(backing&&quiet())render();return r.bad}
+    if(r.code==='key'&&s.next){setSync({key:s.next,next:''});continue} // disconnecting the others worked, but the answer got lost
+    if(r.bad){setSync({bad:r.bad,out:r.code||s.out||''});if(backing&&quiet())render();return r.bad}
+    if(tell)devTold=Date.now();if(s.out)setSync({out:''});
     if(r.text===undefined){
       if(r.empty){setSync({rev:0,base:'',pend:[]});continue}
       if(asking){settled=true;continue} // the shared copy is gone from Drive: put it back
@@ -1592,11 +1631,11 @@ async function syncNow(leaving){
   driveSoon();return '';
 }
 addEventListener('storage',e=>{if(e.key==='jars2'&&e.newValue&&quiet()){try{const v=JSON.parse(e.newValue);if((v.meta.bid||'')===(meta.bid||''))showBudget(v)}catch(x){}}});
-setInterval(()=>{if(!document.hidden&&syncOn())sync()},30000);
+setInterval(()=>{if(!document.hidden&&syncOn()&&!syncState().out)sync()},30000);
 addEventListener('online',()=>sync());
 const LINK=/^https:\/\/script\.google\.com\/(a\/[^/]+\/)?(macros\/s|a\/macros\/[^/]+\/s)\/[\w-]{20,}\/exec$/;
 async function startSync(){
-  const key=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+  const key=newKey();
   const r=await askScript(drive().url,{key,pair:true,rev:-1});
   if(r.code==='key')return 'Another device already turned sync on. Copy the sync link from that one and paste it here, after you turn Google Drive off.';
   if(r.bad)return r.bad;
@@ -1609,10 +1648,12 @@ async function startSync(){
 async function joinSync(link,done){
   const [url,key]=link.split('#');if(!LINK.test(url)||!/^[a-z0-9]{40,}$/.test(key||''))return 'That isn’t a sync link. Copy it from the other device, in Backup > Google Drive.';
   const r=await askScript(url,{key,rev:-1});if(r.bad)return r.bad;if(!r.text)return 'There’s no budget to sync yet. Open the app on your other device first.';
+  // this device was connected before: carry on where it was, keeping anything added since
+  if(syncOn()&&syncState().out&&syncState().base&&url===drive().url){setSync({key,out:'',bad:'',next:''});closePicker();await sync();render();brief('Connected again.');done?.();return ''}
   let v;try{v=readBackup(r.text)}catch(e){return 'The shared copy in Google Drive can’t be read.'}
   const join=async()=>{
     await replaceWith(v);setDrive({url,at:Date.now(),bad:'',sent:''});setSync({key,bid:meta.bid||'',rev:r.rev,base:r.text,pend:[],at:Date.now(),bad:''});
-    closePicker();if(setup)endSetup();else render();brief('Connected. This device now shows the same budget.');done?.();
+    closePicker();if(setup)endSetup();else render();brief('Connected. This device now shows the same budget.');sync();done?.();
   };
   const n=Object.values(v.tx).flat().length;if(!all().length){await join();return ''}
   budgetSheet('Use the synced budget here?',h('p',{className:'why twin'},'It has '+n+(n===1?' transaction':' transactions')+' and '+v.meta.cats.length+' categories. It replaces the budget on this device, which has '+all().length+'. A copy of this one is kept under Automatic copies.'),btn('Use the synced budget',join,'go'),btn('Cancel',closePicker,'rm plainb'));
@@ -1621,12 +1662,15 @@ async function joinSync(link,done){
 function driveSheet(){
   const d=drive(),link=h('input',{type:'url',value:'',placeholder:'https://script.google.com/…',autocomplete:'off',autocapitalize:'off',spellcheck:false}),err=h('p',{className:'err',role:'status'}),p=t=>h('p',{className:'why twin'},t);
   const busy=async(b,wait,fn)=>{b.disabled=true;err.textContent=wait;const bad=await fn();b.disabled=false;err.textContent=bad;return !bad};
-  if(d.url&&syncOn()){
+  const out=syncOn()?syncState().out:'';
+  if(d.url&&syncOn()&&!out){
+    const box=h('div',{}),off=btn('Disconnect all other devices',disconnectSheet,'rm');off.hidden=true;
     const go=btn('Sync now',async()=>{if(await busy(go,'Syncing…',async()=>{closePicker();return sync()})){render();brief('Synced.')}else driveSheet()},'go');
     const copy=btn('Copy sync link for another device',async()=>{const t=d.url+'#'+syncState().key;try{await navigator.clipboard.writeText(t);err.textContent='Copied. On the other device, paste it in Backup > Google Drive.'}catch(e){err.replaceChildren(h('input',{value:t,readOnly:true,ariaLabel:'Sync link',onfocus:e=>e.target.select()}))}},'go two');
-    return budgetSheet('Google Drive',p(driveNote()),p('Your devices check for changes when you open the app, and about every 30 seconds while it’s open. A backup for each day is saved too.'),p('Anyone with the sync link can see your budget, so only send it to yourself.'),err,go,copy,btn('Turn off on this device',()=>{setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'));
+    budgetSheet('Google Drive',p(driveNote()),h('b',{},'Your devices'),box,err,go,copy,h('p',{className:'why twin',style:'padding-top:.7rem'},'Anyone with the sync link can see and change your budget, so keep it private.'),btn('Turn off on this device',()=>{askScript(d.url,{op:'leave',key:syncState().key,dev:device()});devTold=0;setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'),off);
+    deviceList(box,off);return;
   }
-  if(d.url){
+  if(d.url&&out!=='key'){
     const on=btn('Sync my devices',async()=>{if(await busy(on,'Turning on…',startSync)){closePicker();render();driveSheet();brief('Sync is on.')}},'go');
     const go=btn('Save now',async()=>{if(await busy(go,'Saving…',()=>toDrive(d.url,true))){closePicker();render();brief('Saved to Google Drive.')}},'go two');
     return budgetSheet('Google Drive',p(driveNote()),p('Your budget saves to the “Common Cents backups” folder by itself, soon after you change something. There’s one file for each day you use the app.'),p('Sync keeps the same budget on your other devices. Update your Google script first.'),err,on,go,btn('Turn off',()=>{setDrive(null);closePicker();render();brief('Google Drive is off. Your files are still in Drive.')},'rm'));
@@ -1635,11 +1679,12 @@ function driveSheet(){
     const v=link.value.trim();
     if(v.includes('#'))return busy(go,'Connecting…',()=>joinSync(v));
     if(/\/dev$/.test(v))return err.textContent='That’s the test link. Use the web app link that ends in /exec.';
+    if(out)return err.textContent='Paste the new sync link from your other device.';
     if(!LINK.test(v))return err.textContent='Paste the whole link. A web app link starts with https://script.google.com and ends in /exec.';
     if(!all().length)return err.textContent='There’s nothing to back up yet. To use a budget from another device, paste its sync link.';
     if(await busy(go,'Saving your first backup…',()=>toDrive(v,true))){closePicker();render();brief('Connected. Your first backup is in Google Drive.')}
   },'go');
-  budgetSheet('Google Drive',p('Paste the sync link from your other device, or the web app link from your Google script. Keep it private, and don’t put it on GitHub.'),h('label',{},'Link',link),err,go);$('picker').enter_=()=>go.click();
+  budgetSheet('Google Drive',p(out?'This device was disconnected. To connect it again, copy the new sync link from your other device and paste it here.':'Paste the sync link from your other device, or the web app link from your Google script. Keep it private, and don’t put it on GitHub.'),h('label',{},'Link',link),err,go,out?btn('Turn off on this device',()=>{setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here.')},'rm'):'');$('picker').enter_=()=>go.click();
 }
 document.addEventListener('dblclick',e=>{if(!e.target.closest?.('input,textarea'))e.preventDefault()});
 // left open overnight: move to the new day, and to the new month if this month was showing
