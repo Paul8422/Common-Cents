@@ -717,6 +717,17 @@ input[type=date]{text-align:left}input[type=date]::-webkit-date-and-time-value{t
 .pick .go.two{margin-top:.6rem;background:var(--sel);color:var(--key)}.mores{display:flex;flex-direction:column;align-items:center;gap:.2rem}
 .dv{display:flex;align-items:center;gap:.7rem;padding:.7rem 0;border:0;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;font-weight:700;width:100%;text-align:left}
 .dv i{width:.6rem;height:.6rem;border-radius:9px;background:#8a97a3;flex:none}.dv.live i{background:#22a06b}.dv span{flex:1;min-width:0;overflow-wrap:anywhere}.dv small{font-weight:600;opacity:.75;white-space:nowrap}
+/* like an app: holding down on words doesn't highlight them. Boxes you type in still work normally */
+html{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* the app's own number pad, for amount boxes on phones and tablets */
+.apad{--padh:calc(17.5rem + env(safe-area-inset-bottom,0px));z-index:70;height:var(--padh)}
+.apad .keys{grid-template-rows:repeat(4,1fr)}.apad .keys .fin{grid-row:span 2}.apad .keys .two{grid-column:span 2}
+.apad .keys button[aria-label=Clear]{font-size:1rem}
+html.amts #picker{padding-bottom:calc(16.3rem + env(safe-area-inset-bottom,0px))}html.amts #picker .in{padding-bottom:2.2rem}
+html.amts #view,html.amts #setup{padding-bottom:calc(18.5rem + env(safe-area-inset-bottom,0px))!important}
+input.amton{outline:3px solid var(--key);outline-offset:1px}
+.edit label input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%}
 </style>
 </head>
 <body>
@@ -738,7 +749,10 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 let meta={accounts:[{id:'a1',name:'Checking'},{id:'a2',name:'Savings'}],cats:[['tax','Taxes','Federal tax'],['patax','Taxes','PA state tax'],['eit','Taxes','Local tax'],['save','Everyday Savings','Savings'],['tithe','Giving','Tithe'],['gifts','Giving','Gifts'],['family','Bills','Family Contribution'],['c1','Bills','Insurance'],['c0','Bills','Gas'],['subs','Bills','Subscriptions'],['c3','Everyday Spending','Spending'],['c2','Everyday Spending','Food']].map(([id,group,name])=>({id,group,name,target:0})),assigned:{}};
 let tx={},tab='Budget',month=iso(new Date()).slice(0,7),editing=null,find='',acctView='',organizing=false,menuOpen=false,menuTop=0,adjust=false,editPreset=false,col=null,queue=Promise.resolve(),arm=null;
 const say=t=>$('note').textContent=t,all=()=>Object.values(tx).flat(),sum=a=>a.reduce((t,x)=>t+x,0);
-function h(tag,attrs,...kids){const e=document.createElement(tag);Object.assign(e,attrs);e.append(...kids);return e}
+// on a phone or tablet, amount and percent boxes use the app's number pad instead of the phone's keyboard
+const touchy=matchMedia('(pointer:coarse)');
+function ownPad(e){if(!touchy.matches||e.tagName!=='INPUT'||e.inputMode!=='decimal'&&e.type!=='number')return;const pct=e.type==='number';if(pct)e.type='text';e.dataset.pad=pct?'rate':'money';e.inputMode='none'}
+function h(tag,attrs,...kids){const e=document.createElement(tag);Object.assign(e,attrs);ownPad(e);e.append(...kids);return e}
 const btn=(label,fn,cls='')=>h('button',{type:'button',onclick:fn,className:cls},label);
 // a drop-down in the app's own style: works like a <select>, with .value and .onchange
 // what a credit card starts with is always money owed, so its minus fills in by itself
@@ -2400,7 +2414,7 @@ function drawSheet(){
   if(d.dir===0&&(!d.to||d.to===d.acct))d.to=meta.accounts.find(a=>a.id!==d.acct)?.id;
   const times=d.op==='×'||d.op==='÷';
   const shownAmt=d.op?money(d.acc)+' '+d.op+(d.fresh?'':' '+(times?d.cur:money(d.cur))):money(d.cur);
-  const bind=(node,key)=>{node.oninput=node.onchange=()=>{d[key]=node.value};node.onfocus=()=>{if(d.pad){d.pad=false;el.querySelector('.pad')?.remove()}};return node};
+  const bind=(node,key)=>{node.oninput=node.onchange=()=>{d[key]=node.value};node.onfocus=()=>{if(d.pad){d.pad=false;el.querySelector('.pad')?.remove();el.querySelector('.msg').after(...foot())}};return node}; // the buttons take the number pad's place, without redrawing, so the keyboard stays up
   const field=(name,node)=>h('label',{},name,node);
   // money out, money in or a transfer
   const DIRS=[[-1,'Outflow','Minus'],[1,'Inflow','Plus'],[0,'Transfer','Swap']],now_=DIRS.find(x=>x[0]===d.dir);
@@ -2449,6 +2463,11 @@ function drawSheet(){
     touched.forEach(m=>save('t-'+m));closeSheet();
   };
   const alertIn=t=>{el.querySelector('.msg').textContent=t};
+  const foot=()=>[btn(editing?'Save changes':'Add transaction',()=>saveIt(),'on'),
+    editing?h('p',{},btn(d.sure?'Tap again to delete':'Delete transaction',()=>{
+      if(!d.sure){d.sure=true;return drawSheet()}
+      const undo=deleteTxs(legs(editing),1);closeSheet();brief('Deleted 1 transaction.',undo);
+    },'neg')):''];
   const body=h('div',{className:'body'},
     h('b',{className:'txt'},editing?'Edit transaction':'New transaction'),h('div',{className:'txhead'},Object.assign(btn('✕',closeSheet,'close'),{ariaLabel:'Close'}),btn(shownAmt,()=>{d.pad=true;drawSheet()},'amount')),dir,
     h('div',{className:'fields'},
@@ -2464,11 +2483,7 @@ function drawSheet(){
       field('Memo',bind(h('input',{value:d.memo,placeholder:'Add a note'}),'memo')),
       field('Date',bind(h('input',{type:'date',value:d.date}),'date'))),
     h('p',{className:'msg neg',role:'status'}),
-    d.pad?'':btn(editing?'Save changes':'Add transaction',()=>saveIt(),'on'),
-    editing&&!d.pad?h('p',{},btn(d.sure?'Tap again to delete':'Delete transaction',()=>{
-      if(!d.sure){d.sure=true;return drawSheet()}
-      const undo=deleteTxs(legs(editing),1);closeSheet();brief('Deleted 1 transaction.',undo);
-    },'neg')):'');
+    ...(d.pad?[]:foot()));
   if(d.dir!==0)fillSlots();
   const key=(k,cls)=>Object.assign(btn(k,()=>press(k),cls),{ariaLabel:k==='⌫'?'Delete digit':k});
   el.replaceChildren(body,d.pad?h('div',{className:'pad'},
@@ -3043,9 +3058,47 @@ function tabButton(t){
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+TABICONS[t]+'</svg><span>'+t+'</span>';
   return b;
 }
+let amtOn=null; // the amount box being filled in: {box, was, fresh, pad}
+const amtGone=new MutationObserver(()=>{if(amtOn&&!amtOn.box.isConnected)amtClose()});
+function amtOpen(box){
+  if(amtOn?.box===box)return;amtClose();
+  const rate=box.dataset.pad==='rate',key=(id,label,cls='')=>{const b=btn('',()=>amtPress(id),cls);b.append(PADICONS[label]?icon(label):label);b.ariaLabel={back:'Delete digit',clear:'Clear','.':'Point'}[id]||label;return b};
+  const pad=h('div',{className:'kpad apad rise',role:'group',ariaLabel:'Number pad'},h('div',{className:'keys'},key('7','7'),key('8','8'),key('9','9'),key('back','Back','op'),key('4','4'),key('5','5'),key('6','6'),key('clear','Clear'),key('1','1'),key('2','2'),key('3','3'),key('done','done','fin'),...(rate?[key('.','.'),key('0','0','two')]:[key('0','0','two'),key('00','00')])));
+  pad.addEventListener('mousedown',e=>e.preventDefault()); // the box keeps its cursor
+  amtOn={box,was:box.value,fresh:true,pad};box.classList.add('amton');document.body.append(pad);document.documentElement.classList.add('amts');
+  amtGone.observe(document.body,{childList:true,subtree:true});
+  const low=box.getBoundingClientRect(),top=innerHeight-pad.offsetHeight;if(low.bottom>top-12||low.top<0)box.scrollIntoView({block:'center'});
+}
+function amtClose(){
+  const a=amtOn;if(!a)return;amtOn=null;amtGone.disconnect();a.pad.remove();document.documentElement.classList.remove('amts');a.box.classList.remove('amton');
+  if(!a.box.isConnected)return;
+  let told=false;a.box.addEventListener('change',()=>{told=true},{once:true});a.box.blur();if(!told&&a.box.value!==a.was)a.box.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function amtPress(k){
+  const a=amtOn;if(!a)return;if(k==='done')return amtClose();
+  const b=a.box,v=b.value,minus=v.trim().startsWith('-')?'-':'';let out;
+  if(k==='clear')out='';
+  else if(a.box.dataset.pad==='rate'){const now=a.fresh&&k!=='back'?'':v;out=k==='back'?now.slice(0,-1):k==='.'?(now.includes('.')?now:(now||'0')+'.'):(now==='0'?'':now)+k;if(!/^\d{0,3}(\.\d{0,3})?$/.test(out))return}
+  else{
+    // digits fill in from the cents, the same as everywhere else in the app
+    const c=Math.abs(cents(v)),n=k==='back'?Math.floor(c/10):Number(String(a.fresh?0:c)+k);if(n>=1e11)return;
+    out=k==='back'&&!n?'':minus+(n/100).toFixed(2);
+  }
+  a.fresh=false;b.value=out;b.dispatchEvent(new Event('input',{bubbles:true}));
+}
+// a tapped box waits for the tap to finish, because making room for the pad moves the page under the finger
+let amtTap=null;document.addEventListener('pointerdown',e=>{amtTap=e.target.dataset?.pad?e.target:null},true);
+document.addEventListener('focusin',e=>{const b=e.target;if(b.dataset?.pad){if(amtTap===b)setTimeout(()=>{if(!amtOn&&document.activeElement===b)amtOpen(b)},500);else amtOpen(b)}else if(amtOn&&!amtOn.pad.contains(e.target)&&e.target.matches('input,textarea'))amtClose()});
+// tapping anywhere else finishes the box first, then does what was tapped
+document.addEventListener('click',e=>{
+  if(e.target.dataset?.pad){amtTap=null;return amtOpen(e.target)}
+  if(!amtOn||amtOn.pad.contains(e.target)||e.target.closest?.('label,.sgn')?.contains(amtOn.box))return;
+  amtClose();
+},true);
+document.addEventListener('keydown',e=>{if(!amtOn)return;if(e.key==='Escape'){e.stopPropagation();amtClose()}else amtOn.fresh=false},true);
 // amount boxes take numbers only (one decimal point, two places)
 document.addEventListener('input',e=>{
-  const i=e.target;if(i.inputMode!=='decimal')return;
+  const i=e.target;if(i.inputMode!=='decimal'&&i.dataset?.pad!=='money')return;
   const minus=/balance/i.test(i.ariaLabel||i.placeholder||'')||/^Assigned/.test(i.parentElement?.textContent||'');
   const sign=minus&&i.value.trim().startsWith('-')?'-':'';
   const [whole,...rest]=i.value.replace(/[^\d.]/g,'').split('.');
