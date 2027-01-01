@@ -762,6 +762,11 @@ button.subtx{border:0;background:none;color:inherit;font:inherit;text-align:left
 .evt{display:flex;gap:.7rem;align-items:baseline;padding:.5rem 0;border-bottom:1px solid var(--rowline)}.evt:last-child{border:0;padding-bottom:0}.evt small{color:var(--mute);flex:0 0 3.4rem}.evt span{flex:1;min-width:0;overflow-wrap:anywhere}.evt b{white-space:nowrap;font-variant-numeric:tabular-nums}.evt.sumd{font-weight:800}
 #view .tightc{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left}.tightc>button:first-child{flex:1;border:0;background:none;color:inherit;font:inherit;text-align:left;min-height:44px;padding:0}.tightc b{display:block;color:var(--bad)}.tightc small{color:var(--mute);font-size:.87rem}.tightc .x{border:0;background:none;color:var(--mute);min-width:44px;min-height:44px;font-size:1rem}
 .setrow{display:flex;align-items:center;gap:.7rem;padding:.45rem 0;border-bottom:1px solid var(--rowline)}.setrow:last-child{border:0}.setrow>span{flex:1;min-width:0}.setrow small{display:block;color:var(--mute);font-size:.85rem}.setrow .choice,.setrow input:not([type=checkbox]){flex:0 0 9rem;width:9rem;margin:0}.edit label.setrow{display:flex;margin:0;color:inherit;font-size:1rem}.edit .setrow input[type=checkbox]{width:1.6rem;height:1.6rem;min-height:0;flex:none;margin:0;accent-color:var(--key)}
+/* checkboxes drawn by the app, so iPhones don't mix their own shape with ours */
+.edit .setrow input[type=checkbox]{-webkit-appearance:none;appearance:none;display:grid;place-items:center;flex:0 0 1.7rem!important;width:1.7rem;min-width:1.7rem!important;height:1.7rem;padding:0;border:2px solid var(--mute);border-radius:50%;background:transparent;box-shadow:none}
+.edit .setrow input[type=checkbox]:checked{background:var(--key);border-color:var(--key)}
+.edit .setrow input[type=checkbox]::after{content:'';width:.42rem;height:.78rem;margin-top:-.16rem;border:solid var(--card);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);opacity:0}.edit .setrow input[type=checkbox]:checked::after{opacity:1}
+.edit label input[type=date]::-webkit-date-and-time-value{line-height:1.5}@supports(-webkit-touch-callout:none){.edit label input[type=date]{display:flex;align-items:center}}.edit input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 </style>
 </head>
 <body>
@@ -1754,8 +1759,9 @@ function readPay(p){
   if(!raw){const left=parts.map(x=>x.replace(MONEY,'').replace(/^[\s,.:;–—-]+|[\s,.:;–—-]+$/g,'').trim()).filter(Boolean);const filler=x=>/^(refund(ed)?|purchase|payment|transaction|approved|declined|pending|new transaction)$/i.test(x)||/^[\p{L} .'-]+,\s*[A-Z]{2}(\s+\d{5})?$/u.test(x);raw=left.find(x=>!isCard(x)&&!filler(x))||''}
   const card=[p.title,p.subtitle,p.body].find(x=>x&&isCard(x)&&x!==raw&&!MONEY.test(x))||[p.title].find(x=>x&&x!==raw&&!MONEY.test(x))||'';
   // tidy "SQ *SUGAR SHAK #0123" into "Sugar Shak", then use the name already in the budget when it's the same place
-  let name=raw.replace(/^(SQ|TST|SP|PY|PP|PAYPAL)\s?\*\s?/i,'').replace(/\s*#?\s?\d{3,}.*$/,'').replace(/[\s,]+(llc|inc|ltd|corp)\.?$/i,'').trim()||raw;if(name===name.toUpperCase())name=name.toLowerCase().replace(/(^|[\s&/-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
-  const known=(meta.payNames||{})[nameKey(raw)];if(known)name=known;
+  // Wallet adds the town: "Dutch-Way Farm Market, Myerstown, PA"
+  let name=raw.replace(/,\s*[\p{L}\d .'’-]+,\s*[A-Z]{2}(\s+\d{5})?$/u,'').replace(/^(SQ|TST|SP|PY|PP|PAYPAL)\s?\*\s?/i,'').replace(/\s*#?\s?\d{3,}.*$/,'').replace(/[\s,]+(llc|inc|ltd|corp)\.?$/i,'').trim()||raw;if(name===name.toUpperCase())name=name.toLowerCase().replace(/(^|[\s&/-])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+  const known=(meta.payNames||{})[nameKey(raw)]||(meta.payNames||{})[nameKey(name)];if(known)name=known;
   const back=/\b(refund|refunded|returned)\b/i.test(whole),k=nameKey(name),past=all().filter(t=>t.payee&&!t.xfer&&!t.mkt&&!t.id.startsWith('start-')&&(back||t.amt<0)).sort((a,b)=>b.date.localeCompare(a.date));
   const seen=k&&(past.find(t=>nameKey(t.payee)===k)||past.find(t=>{const o=nameKey(t.payee);return o.length>4&&k.startsWith(o)}));if(seen)name=seen.payee;
   const cat=seen?past.find(t=>nameKey(t.payee)===nameKey(seen.payee)&&t.cat&&meta.cats.some(c=>c.id===t.cat&&!gone(c)))?.cat||'':'';
