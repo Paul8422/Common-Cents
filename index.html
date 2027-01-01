@@ -2399,7 +2399,7 @@ function usePayee(d,p){
 }
 const isTrack=id=>outside(meta.accounts.find(a=>a.id===id)),isLoan=id=>meta.accounts.find(a=>a.id===id)?.type==='Loan';
 const legs=t=>t.xfer?all().filter(x=>x.xfer===t.xfer):[t];
-const EVERY=[['','Doesn’t repeat'],['w','Weekly'],['b','Biweekly'],['m','Monthly'],['y','Yearly']];
+const EVERY=[['','Doesn’t repeat'],['w','Weekly'],['b','Biweekly'],['t','Every 3 weeks'],['f','Every 4 weeks'],['m','Monthly'],['y','Yearly']],EVERYDAYS={w:7,b:14,t:21,f:28}; // the ones that go by weeks, in days
 const isSub=id=>{const c=meta.cats.find(x=>x.id===id);return !!c&&/subscription/i.test(c.name+' '+c.group)};
 function subTarget(id){
   const c=meta.cats.find(x=>x.id===id);if(!c)return;
@@ -2456,7 +2456,7 @@ function nextDue({date,every,day:keep},from=iso(new Date())){
   const [y,m,day0]=date.split('-').map(Number),day=every==='m'||every==='y'?keep||day0:day0;
   for(let n=1;;n++){
     const months=every==='y'?12*n:n;
-    const due=every==='w'||every==='b'?new Date(y,m-1,day+n*(every==='w'?7:14)):new Date(y,m-1+months,Math.min(day,new Date(y,m+months,0).getDate()));
+    const due=EVERYDAYS[every]?new Date(y,m-1,day+n*EVERYDAYS[every]):new Date(y,m-1+months,Math.min(day,new Date(y,m+months,0).getDate()));
     if(iso(due)>=from)return iso(due);
   }
 }
@@ -2473,7 +2473,7 @@ function newSub(old){
     const x={name:name.value.trim(),amt:Math.max(0,cents(amt.value)),every:every.value};
     if(date.value){
       const [y,m,d]=date.value.split('-').map(Number),back=x.every==='y'?12:1;
-      x.day=d;x.date=iso(x.every==='w'||x.every==='b'?new Date(y,m-1,d-(x.every==='w'?7:14)):new Date(y,m-1-back,Math.min(d,new Date(y,m-back,0).getDate())));
+      x.day=d;x.date=iso(EVERYDAYS[x.every]?new Date(y,m-1,d-EVERYDAYS[x.every]):new Date(y,m-1-back,Math.min(d,new Date(y,m-back,0).getDate())));
       // late in the month, saving starts with the next one
       if(x.every==='y'){x.first=date.value;x.start=Number(today.slice(8))>20&&date.value.slice(0,7)>here?addMonths(here,1):here}
     }
@@ -3327,7 +3327,7 @@ function ages(months){
   });
   return months.map(k=>{const last=spends.filter(s=>s.date.slice(0,7)<=k).slice(-10);return last.length?Math.round(sum(last.map(s=>s.age))/last.length):null});
 }
-const PER={w:52/12,b:26/12,m:1,y:1/12};
+const PER={w:52/12,b:26/12,t:52/36,f:13/12,m:1,y:1/12};
 function goalSheet(c){
   const g=c.goal,here=iso(new Date()).slice(0,7),start=month>here?month:here,months=Array.from({length:37},(_,i)=>addMonths(here,i));if(g&&!months.includes(g.by))months.unshift(g.by);
   const long=m=>new Date(m+'-15').toLocaleDateString(undefined,{month:'long',year:'numeric'});
