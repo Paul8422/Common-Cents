@@ -751,6 +751,17 @@ button.subtx{border:0;background:none;color:inherit;font:inherit;text-align:left
 .ap .r2{display:flex;gap:.45rem;margin-top:.55rem}#view .ap .r2 button{min-height:44px;margin:0;border:0;border-radius:99px;font-weight:800;padding:0 1.05rem;background:var(--sel);color:var(--key);box-shadow:none;width:auto}
 #view .ap .r2 .choice{padding-right:2.1rem;flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .ap .r2 .a{background:var(--btn);color:var(--bt)}#view .ap .r2 .n{background:none;color:var(--mute);padding:0 .55rem}
 .steps{margin:.2rem 0 .9rem;padding-left:1.3rem}.steps li{margin:.45rem 0;line-height:1.4}
+/* money calendar */
+.cal{padding:.8rem .6rem;margin:0 0 .8rem}.cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.cgrid .wd{text-align:center;color:var(--mute);font-size:.74rem;font-weight:700;padding-bottom:.2rem}
+#view .cgrid button{display:block;width:auto;min-width:0;min-height:52px;margin:0;padding:.25rem 0;border:0;border-radius:12px;background:none;box-shadow:none;color:inherit;font:inherit;font-weight:700;font-size:.92rem;text-align:center;line-height:1.2}
+.cgrid button i{display:block;height:6px;width:6px;border-radius:9px;margin:3px auto 1px;background:transparent}.cgrid .out i{background:var(--key)}.cgrid .in i{background:#22a06b}
+.cgrid small{display:block;font-size:.65rem;font-weight:700;color:var(--mute);letter-spacing:-.03em;white-space:nowrap;overflow:hidden}
+#view .cgrid .low{background:color-mix(in srgb,var(--bad) 16%,transparent)}.cgrid .low small{color:var(--bad)}#view .cgrid .today{outline:2px solid var(--key);outline-offset:-2px}#view .cgrid .gone{opacity:.45}
+.coming{padding:1rem 1.1rem;margin:0 0 .8rem}#view .coming h3{margin:0 0 .2rem;padding:0;font-size:1.05rem;font-weight:800}#view .coming h3.bad{color:var(--bad)}
+.evt{display:flex;gap:.7rem;align-items:baseline;padding:.5rem 0;border-bottom:1px solid var(--rowline)}.evt:last-child{border:0;padding-bottom:0}.evt small{color:var(--mute);flex:0 0 3.4rem}.evt span{flex:1;min-width:0;overflow-wrap:anywhere}.evt b{white-space:nowrap;font-variant-numeric:tabular-nums}.evt.sumd{font-weight:800}
+#view .tightc{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left}.tightc>button:first-child{flex:1;border:0;background:none;color:inherit;font:inherit;text-align:left;min-height:44px;padding:0}.tightc b{display:block;color:var(--bad)}.tightc small{color:var(--mute);font-size:.87rem}.tightc .x{border:0;background:none;color:var(--mute);min-width:44px;min-height:44px;font-size:1rem}
+.setrow{display:flex;align-items:center;gap:.7rem;padding:.45rem 0;border-bottom:1px solid var(--rowline)}.setrow:last-child{border:0}.setrow>span{flex:1;min-width:0}.setrow small{display:block;color:var(--mute);font-size:.85rem}.setrow .choice,.setrow input:not([type=checkbox]){flex:0 0 9rem;width:9rem;margin:0}.edit label.setrow{display:flex;margin:0;color:inherit;font-size:1rem}.edit .setrow input[type=checkbox]{width:1.6rem;height:1.6rem;min-height:0;flex:none;margin:0;accent-color:var(--key)}
 </style>
 </head>
 <body>
@@ -1152,17 +1163,18 @@ function planSheet(){
     ...plan.secs.flatMap(([t,rows])=>[h('h3',{className:'plh'},t),h('div',{className:'card halves'},...rows.map(row))]),
     h('div',{className:'plrest'},h('span',{},'Left after this'),rest),why,go,btn('Not this paycheck',()=>endPlan(plan,[]),'rm plainb'));
 }
-function paydaySheet(then){
+function paydaySheet(then,after){
+  const past=pastPays(),least=past.length>1?Math.min(...past.map(x=>x.v)):0,usual=h('input',{inputMode:'decimal',placeholder:'0.00',ariaLabel:'Usual paycheck',value:meta.payUsual?(meta.payUsual/100).toFixed(2):least?(least/100).toFixed(2):'',onfocus:e=>e.target.select()}),early=h('input',{type:'checkbox',checked:!!meta.payday?.early,ariaLabel:'My bank gives it to me early'});
   const p=meta.payday,date=h('input',{type:'date',value:p?nextPay(iso(new Date())):'',ariaLabel:'Next payday'}),every=select(PAYS,p?.every||'b','How often'),info=h('p',{className:'why',style:'margin:0 0 .8rem'}),err=h('p',{className:'err',role:'status'});
-  const read=()=>({date:date.value,every:every.value});
+  const read=()=>({date:date.value,every:every.value,...(early.checked?{early:true}:{})});
   const tell=()=>{
     err.textContent='';if(!date.value)return info.textContent='';
     const q=read(),a=nextPay(dayAfter(date.value),q),b=nextPay(dayAfter(a),q),was=meta.payday;meta.payday=q;const more=threes();meta.payday=was;
     info.textContent='After that: '+shortDay(a)+' and '+shortDay(b)+'.'+(more.length?' Months with 3 paychecks: '+more.map(d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'long',year:'numeric'})).join(', ')+'.':'');
   };
   date.onchange=date.oninput=every.onchange=tell;
-  const done=()=>{if(!date.value)return err.textContent='Pick a payday.';meta.payday=read();save('meta');closePicker();render();if(then&&payPlan())planSheet();else brief('Saved your payday.')};
-  budgetSheet('When do you get paid?',h('label',{},'Next payday',date),h('label',{},'How often',every),info,err,btn('Save',done,'go'),then?btn('Not now',()=>{meta.planDone=paydays();save('meta');closePicker();render()},'rm plainb'):'');$('picker').enter_=done;tell();
+  const done=()=>{if(!date.value)return err.textContent='Pick a payday.';meta.payday=read();const v=Math.max(0,cents(usual.value||'0'));if(v)meta.payUsual=v;else delete meta.payUsual;save('meta');closePicker();render();if(after)after();else if(then&&payPlan())planSheet();else brief('Saved your payday.')};
+  budgetSheet('When do you get paid?',h('label',{},'Next payday',date),h('label',{},'How often',every),info,h('label',{},'About how much, after taxes',usual),past.length>1?h('p',{className:'why',style:'margin:-.3rem 0 .8rem'},'Your last '+past.length+': '+past.map(x=>hidden?'••••••':money(x.v)).join(', ')):'',h('label',{className:'setrow'},h('span',{},'My bank gives it to me early',h('small',{},'The date above is when you can use it')),early),err,btn('Save',done,'go'),then?btn('Not now',()=>{meta.planDone=paydays();save('meta');closePicker();render()},'rm plainb'):'');$('picker').enter_=done;tell();
 }
 const toneOf=(c,m)=>{const av=available(c.id,m);return av<0?'over':targetOf(c,m)>assigned(c.id,m)?'under':av>0?'ok':'zero'};
 const freePill=()=>{const v=ready();return h('span',{className:'pill '+(v<0?'over':v>0?'ok':'zero')},hidden?'••••••':money(v))};
@@ -1494,7 +1506,7 @@ function sampleBudget(){
     custom:{tithe:{to:'tithe',rate:10},save:{to:'save',rate:45},family:{to:'family',rate:10}},subs}};
 }
 function freshView(){
-  month=thisMonth();tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;wrapping=null;delAcct=iconPick=null;loanMore=false;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();clearTimeout(noteTimer);say('');
+  month=thisMonth();tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;wrapping=null;calOn=null;delAcct=iconPick=null;loanMore=false;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();clearTimeout(noteTimer);say('');
 }
 function openSample(){
   if(sampling||col)return;
@@ -1648,7 +1660,7 @@ function sync(leaving=false){
   if(!syncOn())return Promise.resolve('');
   if(syncBusy){syncAgain=true;return syncBusy}
   const run=()=>syncNow(leaving),one=navigator.locks?navigator.locks.request('cc-sync',run):run();
-  return syncBusy=Promise.resolve(one).catch(()=>'').then(bad=>{syncBusy=null;if(syncAgain){syncAgain=false;if(!bad)driveSoon()}return bad||''});
+  return syncBusy=Promise.resolve(one).catch(()=>'').then(bad=>{syncBusy=null;if(syncAgain){syncAgain=false;if(!bad)driveSoon()}if(!bad&&!leaving)mailSoon().catch(()=>{});return bad||''});
 }
 let paysHere=[]; // purchases the script is still holding for us
 async function syncNow(leaving){
@@ -1803,7 +1815,7 @@ function driveSheet(){
     const box=h('div',{}),off=btn('Disconnect all other devices',disconnectSheet,'rm');off.hidden=true;
     const go=btn('Sync now',async()=>{if(await busy(go,'Syncing…',async()=>{closePicker();return sync()})){render();brief('Synced.')}else driveSheet()},'go');
     const copy=btn('Copy sync link for another device',async()=>{const t=d.url+'#'+syncState().key;try{await navigator.clipboard.writeText(t);err.textContent='Copied. On the other device, paste it in Backup > Google Drive.'}catch(e){err.replaceChildren(h('input',{value:t,readOnly:true,ariaLabel:'Sync link',onfocus:e=>e.target.select()}))}},'go two');
-    budgetSheet('Google Drive',p(driveNote()),h('b',{},'Your devices'),box,err,go,copy,h('p',{className:'why twin',style:'padding-top:.7rem'},'Anyone with the sync link can see and change your budget, so keep it private.'),btn('Apple Pay purchases',()=>appleSheet(),'go two'),btn('Turn off on this device',()=>{askScript(d.url,{op:'leave',key:syncState().key,dev:device()});devTold=0;setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'),off);
+    budgetSheet('Google Drive',p(driveNote()),h('b',{},'Your devices'),box,err,go,copy,h('p',{className:'why twin',style:'padding-top:.7rem'},'Anyone with the sync link can see and change your budget, so keep it private.'),btn('Apple Pay purchases',()=>appleSheet(),'go two'),btn('Email reminders',()=>mailSheet(),'go two'),btn('Turn off on this device',()=>{askScript(d.url,{op:'leave',key:syncState().key,dev:device()});devTold=0;setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'),off);
     deviceList(box,off);return;
   }
   if(d.url&&out!=='key'){
@@ -1986,7 +1998,7 @@ async function openBudget(v){
   try{localStorage.setItem('cc-active',v.meta.bid||'');localStorage.setItem('jars2',JSON.stringify(v))}
   catch(e){try{localStorage.setItem('cc-active',was)}catch(e){}say('There isn’t room to open that budget, so nothing was changed.');return false}
   meta=v.meta;tx=v.tx;delete meta.undo;delete meta.redo;
-  month=iso(new Date()).slice(0,7);tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;wrapping=null;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();say('');
+  month=iso(new Date()).slice(0,7);tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;wrapping=null;calOn=null;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();say('');
   addInterest();await loadBudgets();render();dailyCopy();return true;
 }
 async function switchBudget(id){
@@ -2109,6 +2121,7 @@ const HELP=[
 ['See and organize',[
   ['reports','Reports','Read your reports','Where your money goes',[
     '**Spending Breakdown** shows which categories you spent the most on.',
+    '**Calendar**, in the ☰ menu, shows what your main account should have left each day.',
     '**Top Places** shows who you pay most often. Subscriptions aren’t counted.',
     '**Income vs. Spending** compares what came in with what went out.',
     '**Net Worth** is what you have minus what you owe.',
@@ -2212,6 +2225,7 @@ function budget(){
     item('Grab','Organize categories',()=>{organizing=true;render();$('view').scrollTop=0},'Add, move, rename or archive'),
     archived().length?item('Box','Archived',()=>{render();archivedSheet()},archived().length+(archived().length===1?' category':' categories')):'',
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
+    sampling?'':item('Calendar','Calendar',()=>openCal(),'What checking should have left each day'),
     item('History','Assignment history',()=>{histCat='';render()}),
     sampling?'':item('Save','Backup',()=>{backing=true;render()}),
     look,seeAs,editPay,
@@ -2229,7 +2243,7 @@ function budget(){
   return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),monthBtn,Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
     menuOpen?h('div',{className:'mscrim',onclick:()=>{menuOpen=false;render()}}):'',
     panel&&h('div',{className:'menuat'},panel),
-    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':wrapCard(),pad_||month!==thisMonth()?'':dueCard(show),planBar(),pad_||month!==thisMonth()?'':payCard(show),
+    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':wrapCard(),pad_||month!==thisMonth()?'':tightCard(show),pad_||month!==thisMonth()?'':dueCard(show),planBar(),pad_||month!==thisMonth()?'':payCard(show),
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
       const names=[...new Set(plan.map(p=>catOf(p.id).name))];
@@ -2241,6 +2255,7 @@ function budget(){
 // keypad for a category's assigned amount
 let pad_=null;
 const PADICONS={
+  Calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   Eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   Hidden:'<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.5 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   Gear:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -2962,6 +2977,7 @@ function accounts(){
       return row;
     })));
   });
+  if(!editAccts&&!sampling)out.push(btn('See what’s coming in '+mainAcct().name,()=>openCal(),'addsub'));
   return hidden&&editAccts?[h('div',{className:'hide'},...out)]:out;
 }
 const RATES=[['tax',25,'Federal tax','Taxes','Federal tax'],['patax',3.07,'PA state tax','Taxes','PA state tax'],['eit',1,'Local earned income tax','Taxes','Local tax'],['tithe',10,'Tithe','Giving','Tithe'],['save',45,'Savings','Everyday Savings','Savings'],['family',10,'Family contribution','Bills','Family contribution']];
@@ -3069,6 +3085,209 @@ function reportAccounts(){
   };
   const all_=btn('Select all',()=>set([]),'rm');all_.style.color='var(--key)';draw();
   budgetSheet('Accounts in Reports',list,h('div',{style:'height:.7rem'}),err,btn('Done',closePicker,'go'),all_);
+}
+// ---- money calendar: what the main account should have left each day, from the bills, paychecks and everyday money the budget already knows about
+let calOn=null; // the month being shown, or null
+const between=(a,b)=>Math.round((Date.parse(b+'T12:00Z')-Date.parse(a+'T12:00Z'))/864e5),lastDay=m=>{const [y,k]=m.split('-').map(Number);return iso(new Date(y,k,0))};
+const savingCat=c=>/saving|retire|invest|\bira\b|401|emergency/i.test(c.group+' '+c.name),taxish=c=>/^tax(es)?$/i.test(c.group.trim());
+const isDaily=c=>!c.arch&&!c.due&&!isSub(c.id)&&!taxish(c)&&(c.daily??(!savingCat(c)&&/\b(food|grocer\w*|gas|fuel|diesel|eating|dining|restaurants?|fun|spending|household|snacks?|coffee|clothes|clothing|personal|shopping)\b/i.test(c.name)));
+const canBill=c=>!c.arch&&!isSub(c.id)&&!taxish(c)&&payOf(c)>0&&!(c.every==='d'&&c.goal&&c.goal.by<thisMonth()&&!c.goal.yearly);
+// what one payment of a bill comes to. A monthly amount paid every payday is split across the usual number of paychecks
+function billAmt(c){
+  const perPay={w:4,b:2,m:1}[meta.payday?.every||'m'];
+  if(c.every==='d'&&c.goal)return c.goal.amt;
+  if(c.due==='pay')return c.every==='w'||c.every==='b'?c.per||0:Math.round((c.target||0)/perPay);
+  return c.target||0;
+}
+// the last few paychecks that reached the main account, newest first
+function pastPays(){
+  const main=mainAcct().id,by={};
+  all().filter(t=>t.acct===main&&t.amt>0&&!t.xfer&&!t.cat&&!t.id.startsWith('start-')&&(t.split||/pay(check|roll)/i.test(t.payee))).forEach(t=>{by[t.split||t.id]={date:t.date,v:(by[t.split||t.id]?.v||0)+t.amt}});
+  return Object.values(by).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
+}
+const lowAt=()=>meta.lowAt??10000;
+function forecast(end){
+  const main=mainAcct(),today=iso(new Date()),ev={},add=(d,x)=>{if(d<=end)(ev[d<today?today:d]=ev[d<today?today:d]||[]).push({...x,was:d<today?d:''})};
+  const ahead=all().filter(t=>t.date>today),start=acctSum(main.id,today),onDay=(m,n)=>{const l=lastDay(m);return Number(l.slice(8))<n?l:m+'-'+String(n).padStart(2,'0')},months=[];for(let m=today.slice(0,7);m<=end.slice(0,7);m=addMonths(m,1))months.push(m);
+  // already entered for a later day
+  ahead.filter(t=>t.acct===main.id).forEach(t=>add(t.date,{name:t.payee||'Transfer',v:t.amt,kind:'entered'}));
+  (meta.subs||[]).filter(x=>meta.cats.some(c=>c.id===x.cat)&&subAcct(x)===main.id).forEach(x=>{
+    const last=all().reduce((a,t)=>t.cat===x.cat&&t.amt<0&&t.date>a&&paysFor(t,x)?t.date:a,x.date);
+    for(let d=dueOf(x)||nextDue(x,last>=today?dayAfter(last):today),n=0;d<=end&&n<80;d=nextDue(x,dayAfter(d)),n++)add(d,{name:x.name,v:-x.amt,kind:'sub'});
+  });
+  const pays=[];if(meta.payday)for(let d=nextPay(today);d<=end;d=nextPay(dayAfter(d)))pays.push(d);
+  const near=(d,l)=>l.some(t=>Math.abs(between(t,d))<=3);
+  meta.cats.filter(c=>c.due&&canBill(c)).forEach(c=>{
+    const amt=billAmt(c),mine=all().filter(t=>t.cat===c.id&&t.amt<0);
+    if(c.due==='pay'){const was=mine.map(t=>t.date);pays.filter(d=>!near(d,was)).forEach(d=>add(d,{name:c.name,v:-amt,kind:'bill'}));return}
+    months.forEach(m=>{
+      if(c.every==='d'&&c.goal&&goalAt(c,m)?.by!==m)return;
+      const d=onDay(m,c.due),paid=sum(mine.filter(t=>t.date.slice(0,7)===m).map(t=>-t.amt)),left=amt-paid;
+      // mostly paid counts as paid, and one that's been late for a while was probably paid some other way
+      if(left<=amt/10||d<moveDay(today,-5))return;add(d,{name:c.name,v:-left,kind:'bill'});
+    });
+  });
+  // the next card payment is what's owed now. Loan payments repeat until it's paid off
+  meta.accounts.filter(a=>a.payDay&&(a.type==='Credit'||a.type==='Loan')).forEach(a=>{
+    let owe=Math.max(0,-acctSum(a.id,today));const paidIn=m=>all().some(t=>t.acct===a.id&&t.amt>0&&t.xfer&&t.date.slice(0,7)===m);
+    for(const m of months){
+      const d=onDay(m,a.payDay);if(owe<=0)break;if(paidIn(m)||d<moveDay(today,-5))continue;
+      const v=a.type==='Credit'?owe:Math.min(owe,a.loan?.pay||0);if(!v)break;add(d,{name:a.name+' payment',v:-v,kind:'bill'});owe-=v;
+    }
+  });
+  const usual=meta.payUsual||0,got=pastPays().map(p=>p.date).concat(ahead.filter(t=>t.acct===main.id&&t.amt>=usual/2&&!t.xfer&&usual).map(t=>t.date));
+  if(usual)pays.filter(d=>!near(d,got)).forEach(d=>add(d,{name:'Paycheck',v:usual,kind:'pay'}));
+  // everyday money goes out a little each day: what's left this month, then about the same as usual
+  const days=[],evers=meta.cats.filter(isDaily),here=today.slice(0,7),usualFor=c=>Math.max(targetOf(c,here),assigned(c.id,here),assigned(c.id,addMonths(here,-1)));let bal=start;
+  const pool={};months.forEach(m=>{pool[m]=sum(evers.map(c=>m===here?Math.max(0,available(c.id,m)):usualFor(c)))});
+  for(let d=today;d<=end;d=dayAfter(d)){
+    const m=d.slice(0,7),from=m===here?today:m+'-01',n=between(from,lastDay(m))+1,k=between(from,d),each=Math.round(pool[m]*(k+1)/n)-Math.round(pool[m]*k/n);
+    const items=(ev[d]||[]).sort((a,b)=>(a.v>0)-(b.v>0)||a.v-b.v),was=bal;
+    // a paycheck often lands in the evening, so that day's bills come out first
+    const low=bal-each+sum(items.filter(x=>x.v<0).map(x=>x.v));bal=low+sum(items.filter(x=>x.v>0).map(x=>x.v));
+    days.push({d,items,each,was,low,end:bal});
+  }
+  return {main,start,days,pays,evers};
+}
+// the first stretch where the account gets low, and its lowest day before the next money comes in
+function tightSpot(fc,from=fc.days[0]?.d,to='9999'){
+  const i=fc.days.findIndex(x=>x.d>=from&&x.d<=to&&x.low<lowAt());if(i<0)return null;
+  let at=fc.days[i];for(let k=i;k<fc.days.length;k++){const x=fc.days[k];if(x.low<at.low)at=x;if(x.items.some(y=>y.v>0))break}
+  const next=fc.days.find(x=>x.d>=at.d&&x.items.some(y=>y.v>0));
+  return {first:fc.days[i].d,d:at.d,low:at.low,next:next?.d||''};
+}
+// days right after payday that only work when the bank gives the money early
+function earlyRisk(fc){
+  if(!meta.payday?.early||!meta.payUsual)return [];
+  return fc.pays.flatMap(p=>[1,2].map(n=>moveDay(p,n))).map(d=>fc.days.find(x=>x.d===d)).filter(x=>x&&x.items.some(y=>y.v<0&&y.kind!=='pay')&&x.low-meta.payUsual<0&&x.low>=0);
+}
+const calReady=()=>!!meta.payday&&meta.payUsual>0,calEnd=()=>lastDay(addMonths(thisMonth(),2));
+const openCal=m=>{closePad(true);backing=false;menuOpen=false;wrapping=null;calOn=m||thisMonth();render();$('view').scrollTop=0;scrollTo(0,0)};
+function calendarView(){
+  const m=calOn,today=iso(new Date()),here=thisMonth(),fc=forecast(calEnd()),by=new Map(fc.days.map(x=>[x.d,x])),show=v=>hidden?'••••••':money(v),signed_=v=>hidden?'••••••':(v>0?'+':'')+money(v);
+  const small=v=>{const a=Math.abs(v)/100;return hidden?'•••':(v<0&&Math.round(a)?'-':'')+'$'+(a>=10000?(a/1000).toFixed(1)+'k':Math.round(a).toLocaleString('en-US'))};
+  const done=btn('Done',()=>{calOn=null;render();$('view').scrollTop=0;scrollTo(0,0)},'on'),cells=['S','M','T','W','T','F','S'].map(x=>h('div',{className:'wd',ariaHidden:'true'},x)),n=Number(lastDay(m).slice(8));
+  for(let k=new Date(m+'-01T12:00').getDay();k>0;k--)cells.push(h('div',{}));
+  for(let k=1;k<=n;k++){
+    const d=m+'-'+String(k).padStart(2,'0'),x=by.get(d),pay=x?.items.some(y=>y.v>0),low=x&&x.low<lowAt(),b=btn(String(k),()=>daySheet(d,x,fc),[!x?'gone':pay?'in':x.items.length?'out':'',low?'low':'',d===today?'today':''].filter(Boolean).join(' '));
+    b.append(h('i',{}),h('small',{},x&&(x.items.length||low||d===today)?small(low?x.low:x.end):''));if(!x)b.disabled=true;
+    b.ariaLabel=shortDay(d)+(x?', '+show(x.end)+' left'+(x.items.length?', '+x.items.map(y=>y.name).join(', '):''):'');cells.push(b);
+  }
+  const nav=(t,to,label)=>Object.assign(btn('',()=>{calOn=to;render()},t),{ariaLabel:label,disabled:to<here||to>addMonths(here,2)});
+  const spot=tightSpot(fc),risk=earlyRisk(fc),least=fc.days.reduce((a,x)=>x.low<a.low?x:a),list=fc.days.filter(x=>x.d.slice(0,7)===m&&x.items.length).flatMap(x=>x.items.map(y=>({...y,d:x.d})));
+  const need=calReady()?'':h('section',{className:'card coming'},h('h3',{},'Almost ready'),h('p',{style:'margin:0 0 .7rem'},!meta.payday?'Add your payday and about how much you’re paid, so your paychecks show up.':'Add about how much you’re paid, so your paychecks show up.'),btn('Set it up',()=>paydaySheet(false,()=>{}),'upd'));
+  const story=spot?h('section',{className:'card coming'},h('h3',{className:'bad'},spot.low<0?'Below zero: '+show(spot.low)+' on '+shortDay(spot.d):'Tight spot: '+show(spot.low)+' on '+shortDay(spot.d)),h('div',{},(spot.next?'The next money in is '+shortDay(spot.next)+'. ':'')+(spot.low<0?'Something needs to move, or go out later.':'Try not to move money out before then.'))):
+    h('section',{className:'card coming'},h('h3',{},'You look okay'),h('div',{},'The lowest '+fc.main.name+' gets is '+show(least.low)+', on '+shortDay(least.d)+'.'));
+  const out=[h('div',{className:'head'},h('h1',{},'Calendar'),done),
+    h('div',{className:'row mbar'},nav('nav prev',addMonths(m,-1),'Previous month'),h('b',{},new Date(m+'-15').toLocaleDateString(undefined,{month:'long',year:'numeric'})),nav('nav next',addMonths(m,1),'Next month')),
+    need,h('section',{className:'card cal'},h('div',{className:'cgrid'},...cells)),story,
+    risk.length?h('section',{className:'card coming'},h('h3',{},'Counting on early pay'),h('div',{},risk.map(x=>x.items.find(y=>y.v<0).name+' on '+shortDay(x.d)).join(' and ')+' only work'+(risk.length===1?'s':'')+' if your paycheck comes early like usual.')):'',
+    h('section',{className:'card coming'},h('h3',{},m===here?'Coming up':'This month'),...(list.length?list.map(y=>h('div',{className:'evt'},h('small',{},shortDay(y.d)),h('span',{},y.name,y.was?' (was due '+shortDay(y.was)+')':''),h('b',{className:y.v>0?'pos':''},signed_(y.v)))):[h('div',{},'Nothing with a date yet.')])),
+    h('p',{className:'orghint'},'This is a guess from your budget. It can’t see things you haven’t entered'+(fc.evers.length?', and it takes out a little each day for '+fc.evers.map(c=>c.name).join(', ').replace(/, ([^,]*)$/,' and $1'):'')+'.'),
+    btn('Calendar settings',()=>calSheet(),'addsub')];
+  return out;
+}
+function daySheet(d,x,fc){
+  const show=v=>hidden?'••••••':money(v),line=(a,v,c='')=>h('div',{className:'evt '+c},h('span',{},a),h('b',{className:v>0&&!c?'pos':''},!c&&v>0?'+'+show(v):show(v)));
+  budgetSheet(new Date(d+'T12:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}),h('div',{className:'card',style:'padding:.3rem 1rem'},
+    line(fc.main.name+(d===iso(new Date())?' now':' that morning'),x.was,'sumd'),...x.items.map(y=>line(y.name+(y.kind==='pay'?' (a guess)':''),y.v)),x.each?line('Everyday spending, about',-x.each):'',line('Left that night',x.end,'sumd')),
+    x.items.some(y=>y.v>0)&&x.low<lowAt()?h('p',{className:'why twin',style:'padding-top:.7rem'},'Before the money comes in, it gets down to '+show(x.low)+'.'):'');
+}
+// which bills come out on which day, and what counts as everyday spending
+function calSheet(){
+  const dates=[['','No date'],['pay','Every payday'],...Array.from({length:31},(_,i)=>[String(i+1),'The '+(i+1)+(['th','st','nd','rd'][(i+1)%100>10&&(i+1)%100<14?0:(i+1)%10]||'th')])];
+  const show=v=>hidden?'••••••':money(v),bills=meta.cats.filter(canBill).filter(c=>!savingCat(c)||c.due),owed=meta.accounts.filter(a=>a.type==='Credit'||a.type==='Loan');
+  const dayPick=(name,val,opts,fn)=>{const q=select(opts,String(val||''),name+' comes out');q.onchange=()=>{fn(q.value===''?undefined:q.value==='pay'?'pay':Number(q.value));save('meta');render()};return q};
+  const row=(name,note,el)=>h('div',{className:'setrow'},h('span',{},name,note?h('small',{},note):''),el);
+  const low=h('input',{inputMode:'decimal',ariaLabel:'Warn me under',value:(lowAt()/100).toFixed(2),onfocus:e=>e.target.select(),onchange:e=>{meta.lowAt=Math.max(0,cents(e.target.value));save('meta');render()}});
+  const evs=meta.cats.filter(c=>!c.arch&&!isSub(c.id)&&!taxish(c)&&!c.due&&!(canBill(c)&&!isDaily(c)));
+  budgetSheet('Calendar settings',
+    h('div',{className:'card',style:'padding:.3rem 1rem'},row('Payday',meta.payday?PAYS.find(x=>x[0]===meta.payday.every)[1]+(meta.payUsual?', about '+show(meta.payUsual):''):'Not set',btn(meta.payday&&meta.payUsual?'Edit':'Set up',()=>{closePicker();paydaySheet(false,()=>calSheet())},'catbtn choice')),row('Warn me under','When '+mainAcct().name+' gets this low',low)),
+    h('p',{className:'subsum',style:'margin-top:1rem'},'Bills that come out of '+mainAcct().name),
+    bills.length||owed.length?h('div',{className:'card',style:'padding:.3rem 1rem'},...bills.map(c=>row(c.name,show(c.due==='pay'?billAmt(c):billAmt(c))+(c.due==='pay'?' each payday':''),dayPick(c.name,c.due,dates,v=>{if(v)c.due=v;else delete c.due;if(v)c.daily=undefined}))),...owed.map(a=>row(a.name,a.type==='Credit'?'What you owe then':a.loan?.pay?show(a.loan.pay):'Add its monthly payment first',dayPick(a.name,a.payDay,dates.filter(x=>x[0]!=='pay'),v=>{if(v)a.payDay=v;else delete a.payDay})))):'',
+    h('p',{className:'why twin',style:'padding-top:.6rem'},'A bill shows up here once it has an amount in Targets. Subscriptions already have their dates.'),
+    evs.length?h('p',{className:'subsum',style:'margin-top:1rem'},'Everyday spending'):'',
+    evs.length?h('div',{className:'card',style:'padding:.3rem 1rem'},...evs.map(c=>{const k=h('input',{type:'checkbox',checked:isDaily(c),ariaLabel:c.name,onchange:()=>{c.daily=k.checked;save('meta');render()}}),l=h('label',{className:'setrow'},h('span',{},c.name),k);return l})):'',
+    evs.length?h('p',{className:'why twin',style:'padding-top:.6rem'},'The calendar takes out a little each day for these.'):'',
+    btn('Done',()=>{closePicker();render()},'go'));
+}
+// a nudge on the budget, only when a tight spot is coming in the next two weeks
+function tightCard(show){
+  if(sampling||!calReady())return '';const today=iso(new Date()),spot=tightSpot(forecast(moveDay(today,30)),today,moveDay(today,14));if(!spot||(meta.tightHide||'')>=spot.first)return '';
+  const go=btn('',()=>openCal(spot.d.slice(0,7)));go.append(h('b',{},mainAcct().name+(spot.low<0?' may go below zero':' gets low')),h('small',{},'About '+show(spot.low)+' on '+shortDay(spot.d)+'. Tap to see why.'));
+  return h('section',{className:'card ap tightc'},go,Object.assign(btn('✕',()=>{meta.tightHide=spot.d;save('meta');render()},'x'),{ariaLabel:'Hide this'}));
+}
+// ---- emails: the app writes them ahead of time, and the Google script sends each one on its day
+const MAILS={daily:[['all','Every day'],['some','Only when it matters'],['','Off']],week:[['1','Every Sunday'],['','Off']],hour:[5,6,7,8,9,10,12,17,20].map(x=>[String(x),x===12?'Noon':(x%12)+(x<12?' AM':' PM')])};
+const mailOn=()=>!!(meta.mail?.daily||meta.mail?.week);
+function mailPlan(){
+  const set=meta.mail||{},tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'America/New_York',today=iso(new Date()),plan={tz,hour:Number(set.hour||7),mode:set.daily||'',daily:{},week:{},have:[...(meta.payIn||[]).map(p=>p.id),...(meta.payDone||[]).slice(-60)]};
+  if(!mailOn())return {off:true};
+  const fc=forecast(moveDay(today,40)),at=d=>fc.days[between(today,d)],waits=waitingPays().length,esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),when=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'short'}),longDay=d=>new Date(d+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  const typeOf=id=>meta.accounts.find(a=>a.id===id)?.type,spentIn=(a,b)=>all().filter(t=>t.date>=a&&t.date<=b&&t.cat&&!t.mkt&&!isTrack(t.acct)&&!(t.xfer&&typeOf(legs(t).find(x=>x.id!==t.id)?.acct)==='Tracking'));
+  // one layout, as both plain text and a simple page
+  const make=(subject,parts)=>{
+    const text=[],html=[];
+    parts.filter(Boolean).forEach(p=>{
+      if(p.p){text.push(p.p);html.push('<p style="margin:0 0 10px;'+(p.small?'color:#5d6880;font-size:13px':'')+'">'+esc(p.p)+'</p>');return}
+      text.push('',p.h.toUpperCase(),...p.rows.map(x=>x[0]+': '+x[1]));
+      html.push('<div style="font-weight:bold;color:#1a55dd;margin:16px 0 2px">'+esc(p.h)+'</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'+p.rows.map(x=>'<tr><td style="padding:7px 0;border-bottom:1px solid #e4e8f0">'+esc(x[0])+'</td><td align="right" style="padding:7px 0;border-bottom:1px solid #e4e8f0;font-weight:bold;white-space:nowrap;'+(x[2]?'color:'+x[2]:'')+'">'+esc(x[1])+'</td></tr>').join('')+'</table>');
+    });
+    return {s:subject,t:text.join('\n').trim()+'\n\n{{WAIT}}',h:'<div style="max-width:460px;margin:0 auto;font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.4;color:#16213a"><div style="font-size:19px;font-weight:bold;margin:0 0 8px">'+esc(subject)+'</div>'+html.join('')+'<p style="color:#5d6880;font-size:13px;margin:16px 0 0">{{WAIT}}</p></div>'};
+  };
+  const red='#b3261e',green='#14784b',sign=v=>(v>0?'+':'')+money(v),names=l=>l.length===1?l[0].name+', '+money(-l[0].v):l.length+' bills, '+money(-sum(l.map(x=>x.v)));
+  for(let k=0;k<21;k++){
+    const d=moveDay(today,k),x=at(d),tom=at(dayAfter(d)),yes=moveDay(d,-1),out=x.items.filter(y=>y.v<0),pay=x.items.find(y=>y.v>0),next=tom.items.filter(y=>y.v<0),m=d.slice(0,7);
+    const stale=k>2?[{p:'You haven’t opened the app since '+longDay(today)+', so these numbers may be behind.',small:true}]:[];
+    if(set.daily){
+      const spot=tightSpot(fc,d,moveDay(d,6)),spent=spentIn(yes,yes).filter(t=>t.amt<0),left=between(d,lastDay(m))+1;
+      const broke=meta.cats.filter(c=>!c.arch&&!isSub(c.id)&&available(c.id,m)<0&&spent.some(t=>t.cat===c.id));
+      const first=spot&&spot.first;const must=next.length>0||!!broke.length||!!first&&[1,3].includes(between(d,first))||!!spot&&k===0&&spot.low<0;
+      const subject=set.daily==='some'&&next.length?'Tomorrow: '+names(next):out.length?'Today: '+names(out):pay?'Payday today':spot?fc.main.name+' gets low '+(between(d,spot.d)<2?longDay(spot.d):when(spot.d)):next.length?'Tomorrow: '+names(next):'Nothing due today';
+      plan.daily[d]={must,...make(subject,[
+        out.length>1?{h:'Today',rows:out.map(y=>[y.name,money(-y.v)])}:null,
+        pay&&out.length?{p:'It’s payday too. About '+money(pay.v)+' should come in.'}:pay?{p:'About '+money(pay.v)+' should come in.'}:null,
+        next.length?{h:'Tomorrow',rows:next.map(y=>[y.name,money(-y.v)])}:null,
+        spent.length?{h:'Yesterday you spent '+money(-sum(spent.map(t=>t.amt))),rows:[...spent.sort((a,b)=>a.amt-b.amt).slice(0,6).map(t=>[t.payee,money(-t.amt)]),...(spent.length>6?[['And '+(spent.length-6)+' more',money(-sum(spent.slice(6).map(t=>t.amt)))]]:[])]}:{p:'No spending entered for yesterday.'},
+        broke.length?{h:'Ran out',rows:broke.map(c=>[c.name,money(-available(c.id,m))+' over',red])}:null,
+        fc.evers.length?{h:'Left this month ('+left+(left===1?' day)':' days)'),rows:fc.evers.slice(0,6).map(c=>{const v=available(c.id,m);return [c.name,money(v)+(v>0&&left>1&&/food|grocer/i.test(c.name)?', about $'+Math.floor(v/left/100)+' a day':''),v<0?red:'']})}:null,
+        spot?{h:fc.main.name,rows:[['Now',money(x.was)],['Lowest, '+when(spot.d)+' '+longDay(spot.d),money(spot.low),red]]}:null,...stale])};
+    }
+    if(set.week&&new Date(d+'T12:00').getDay()===0){
+      const rows={};spentIn(moveDay(d,-6),d).forEach(t=>{rows[t.cat]=(rows[t.cat]||0)-t.amt});
+      const cats=Object.entries(rows).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]),total=sum(cats.map(e=>e[1])),soon=fc.days.filter(y=>y.d>d&&y.d<=moveDay(d,7)).flatMap(y=>y.items.map(z=>({...z,d:y.d}))),spot=tightSpot(fc,dayAfter(d),moveDay(d,14)),lowCats=fc.evers.filter(c=>{const v=available(c.id,m),t=Math.max(targetOf(c,m),assigned(c.id,m));return t>0&&v<t/5}),free=ready();
+      plan.week[d]=make(total?'Your week: you spent '+money(total):'Your week ahead',[
+        cats.length?{h:'Where it went',rows:[...cats.slice(0,6).map(([id,v])=>[catOf(id)?.name||'Other',money(v)]),...(cats.length>6?[['Everything else',money(sum(cats.slice(6).map(e=>e[1])))]]:[])]}:{p:'No spending entered this week.'},
+        lowCats.length?{h:'Running low',rows:lowCats.map(c=>{const v=available(c.id,m);return [c.name,v<0?money(-v)+' over':money(v)+' left',v<0?red:'']})}:null,
+        soon.length?{h:'Coming up this week',rows:soon.map(y=>[when(y.d)+' · '+y.name,y.v>0?sign(y.v):money(-y.v),y.v>0?green:''])}:null,
+        spot?{h:fc.main.name,rows:[['Lowest, '+longDay(spot.d),money(spot.low),red]]}:null,
+        free>0?{p:money(free)+' is waiting to be assigned.'}:null,...stale]);
+    }
+  }
+  plan.waits=waits;return plan;
+}
+// keeps the script's copy up to date after each sync, when something in it changed
+let mailBusy=false;
+async function mailSoon(){
+  if(mailBusy||!syncOn()||syncState().out||meta.mail===undefined)return;
+  const key=syncState().key,body=JSON.stringify(mailPlan());let n=5381;for(let i=0;i<body.length;i++)n=(n*33^body.charCodeAt(i))>>>0;
+  const mark=iso(new Date())+':'+n+':'+body.length;if(syncState().mail===mark)return;
+  mailBusy=true;try{const r=await askScript(drive().url,{op:'mail',key,plan:JSON.parse(body)});if(syncState().key===key&&!r.bad)setSync({mail:mark})}finally{mailBusy=false}
+}
+function mailSheet(){
+  const set={daily:'',week:'',hour:'7',...(meta.mail||{})},err=h('p',{className:'err',role:'status'},'Checking…'),p=t=>h('p',{className:'why twin'},t);
+  const pick=(k,label)=>{const q=select(MAILS[k],String(set[k]||''),label);q.onchange=()=>{set[k]=q.value;meta.mail={...set};save('meta');mailSoon();tell()};return q};
+  const row=(name,el)=>h('div',{className:'setrow'},h('span',{},name),el);
+  const test=btn('Send me one now',async()=>{
+    if(!set.daily&&!set.week)return err.textContent='Turn one on first.';
+    test.disabled=true;err.textContent='Sending…';const plan=mailPlan(),msg=set.daily?plan.daily[iso(new Date())]:Object.values(plan.week)[0];
+    const r=await askScript(drive().url,{op:'mailtest',key:syncState().key,msg,waits:waitingPays().length});test.disabled=false;err.textContent=r.bad?r.code==='mail'?STEP:r.old?'Update your Google script first.':r.bad:'Sent to '+r.to+'.';
+  },'go two');
+  const STEP='One more step: in your Google script, pick setUpEmails at the top and press Run. Then come back here.';
+  const tell=async()=>{const r=await askScript(drive().url,{op:'mailcheck',key:syncState().key});if(!err.isConnected)return;err.style.color=!r.bad&&r.ready?'inherit':'';err.textContent=r.bad?r.old?'Update your Google script first. Then open this again.':r.bad:!r.ready?STEP:set.daily||set.week?'On. They go to '+r.to+'.':'Both are off.'};
+  budgetSheet('Email reminders',p('Short emails about your budget, sent by your own Google script to your own email.'),
+    h('div',{className:'card',style:'padding:.3rem 1rem'},row('Daily email',pick('daily','Daily email')),row('Time',pick('hour','Time')),row('Weekly email',pick('week','Weekly email'))),err,test,
+    p('Sunday’s comes around 5 PM. Times can be off by up to an hour. They use what was last synced, and your amounts will be in your inbox.'),btn('Back',()=>{closePicker();driveSheet()},'rm plainb'));tell();
 }
 // ---- month wrap-up: what came in, where it went, what ran out and what was saved
 let wrapping=null; // the month being shown, or null
@@ -3226,6 +3445,7 @@ function targets(){
     h('span',{style:'flex:1;min-width:0'},x.name,h('small',{style:'display:block'},show(x.amt)+', '+EVERY.find(e=>e[0]===x.every)[1].toLowerCase()+', next '+new Date(nextDue(x)+'T12:00').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}))),
     Object.assign(btn('Edit',()=>newSub(x)),{ariaLabel:'Edit '+x.name})))));
   out.push(btn('+ Add subscription',()=>newSub(),'addsub'));
+  out.push(h('h3',{},'Other bills'),btn('Set bill due dates',()=>calSheet(),'addsub'));
   if(!cats.length)out.push(h('p',{},'Add a category on the Budget tab first.'));
   return hidden?[h('div',{className:'hide'},...out)]:out;
 }
@@ -3240,7 +3460,7 @@ const TABICONS={
   Reports:'<path d="M5 20v-7M12 20V4M19 20v-11"/>',
   Targets:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'};
 function tabButton(t){
-  const b=btn('',()=>{closePad(true);picked=null;sureDel=false;organizing=false;helping=null;wrapping=null;acctOpen=null;menuOpen=false;tab=t;arm=null;render();$('view').scrollTop=0},t===tab?'on':'');
+  const b=btn('',()=>{closePad(true);picked=null;sureDel=false;organizing=false;helping=null;wrapping=null;calOn=null;acctOpen=null;menuOpen=false;tab=t;arm=null;render();$('view').scrollTop=0},t===tab?'on':'');
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+TABICONS[t]+'</svg><span>'+t+'</span>';
   return b;
 }
@@ -3297,7 +3517,7 @@ addEventListener('scroll',pin,{passive:true});
 function render(){
   sampleBar();
   $('tabs').replaceChildren(...Object.keys(TABICONS).map(tabButton));
-  $('view').replaceChildren(...(wrapping?wrapUp():tab==='Budget'?budget():tab==='Targets'?targets():tab==='Paycheck'?paycheck():tab==='Reports'?reports():tab==='Accounts'?accounts():register()));
+  $('view').replaceChildren(...(calOn?calendarView():wrapping?wrapUp():tab==='Budget'?budget():tab==='Targets'?targets():tab==='Paycheck'?paycheck():tab==='Reports'?reports():tab==='Accounts'?accounts():register()));
   shrink();if(sampling)document.documentElement.style.setProperty('--sbar',$('sbar').offsetHeight+'px');pin();
   if(menuOpen){const m=document.querySelector('.menuat .menu');if(m){m.style.setProperty('--sbh',sampling?$('sbar').offsetHeight+12+'px':'0px');m.scrollTop=menuTop}}
 }
