@@ -728,6 +728,13 @@ html.amts #picker{padding-bottom:calc(16.3rem + env(safe-area-inset-bottom,0px))
 html.amts #view,html.amts #setup{padding-bottom:calc(18.5rem + env(safe-area-inset-bottom,0px))!important}
 input.amton{outline:3px solid var(--key);outline-offset:1px}
 .edit label input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%}
+/* month wrap-up */
+.wu{padding:1rem 1.1rem;margin:0 0 .8rem}.wu h3,#view .wu h3{margin:0 0 .45rem;padding:0;font-size:1.02rem;font-weight:800}.wu small{display:block;color:var(--mute);font-size:.87rem}
+.wu .ln{display:flex;justify-content:space-between;align-items:baseline;gap:.8rem;padding:.42rem 0}.wu .ln span{min-width:0;overflow-wrap:anywhere}.wu .ln b{white-space:nowrap;font-variant-numeric:tabular-nums}.wu .ln .ovr{color:var(--bad)}
+.wu .wbar{height:7px;border-radius:9px;background:color-mix(in srgb,currentColor 13%,transparent);margin:.1rem 0 .35rem;overflow:hidden}.wu .wbar i{display:block;height:100%;border-radius:9px;background:var(--key)}
+.wu .kept{font-size:min(2.5rem,11vw);font-weight:800;letter-spacing:-.03em;line-height:1.2}
+.wu .tri{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.4rem;margin-top:.7rem;padding-top:.7rem;border-top:1px solid var(--rowline)}.wu .tri b{display:block;font-size:min(1.02rem,4.1vw);font-variant-numeric:tabular-nums}
+.wcard{display:flex;align-items:center;justify-content:space-between;gap:.8rem}#view .wcard h3{margin:0}.wcard button{background:var(--btn);color:var(--bt);border:0;border-radius:99px;font-weight:800;padding:.5rem 1.2rem;min-height:44px;flex:none}
 </style>
 </head>
 <body>
@@ -1431,7 +1438,7 @@ function sampleBudget(){
   const cat=(id,group,name,target=0,x={})=>({id,group,name,target,used:true,...x}),t=(on,payee,amt,cat,acct,x={})=>list.push({id:'smp'+(++n),date:typeof on==='string'?on:day(on),payee,memo:'',amt,cat,acct,...x});
   const move=(on,amt,from,to,cat='')=>{const xfer='smpx'+n;t(on,'Transfer',-amt,cat,from,{xfer});t(on,'Transfer',amt,'',to,{xfer})};
   const start=(acct,amt)=>list.push({id:'start-'+acct,date:day(-57),payee:'Starting balance',amt,cat:'',acct}),assigned={},log=[];
-  const give=(k,o,why,on)=>Object.entries(o).forEach(([id,v])=>{if(!v)return;const a=assigned[k]=assigned[k]||{};a[id]=(a[id]||0)+v;log.push({on,at:Date.now(),m:k,id,v,why})});
+  const give=(k,o,why,on)=>Object.entries(o).forEach(([id,v])=>{if(!v)return;const a=assigned[k]=assigned[k]||{};a[id]=(a[id]||0)+v;log.push({on,at:on?Math.min(Date.now(),Date.parse(on+'T09:00')):Date.now(),m:k,id,v,why})});
   const pay=on=>{const split={tithe:19000,save:76950,family:17100};t(on,'Paycheck',190000,'','chk',{split,tax:0,logged:true});give(day(on).slice(0,7),split,'Paycheck',day(on))};
   // the newest paycheck is from today, or a few days back when the month is nearly over, so the payday plan has its halves in it
   const paid=-Math.max(0,now_.getDate()-28);
@@ -1455,7 +1462,7 @@ function sampleBudget(){
     custom:{tithe:{to:'tithe',rate:10},save:{to:'save',rate:45},family:{to:'family',rate:10}},subs}};
 }
 function freshView(){
-  month=thisMonth();tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;delAcct=iconPick=null;loanMore=false;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();clearTimeout(noteTimer);say('');
+  month=thisMonth();tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;wrapping=null;delAcct=iconPick=null;loanMore=false;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();clearTimeout(noteTimer);say('');
 }
 function openSample(){
   if(sampling||col)return;
@@ -1864,7 +1871,7 @@ async function openBudget(v){
   try{localStorage.setItem('cc-active',v.meta.bid||'');localStorage.setItem('jars2',JSON.stringify(v))}
   catch(e){try{localStorage.setItem('cc-active',was)}catch(e){}say('There isn’t room to open that budget, so nothing was changed.');return false}
   meta=v.meta;tx=v.tx;delete meta.undo;delete meta.redo;
-  month=iso(new Date()).slice(0,7);tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();say('');
+  month=iso(new Date()).slice(0,7);tab='Budget';acctView='';find='';acctChosen=false;acctOpen=null;picked=null;pad_=null;shown=null;moving=null;histCat=null;helping=null;wrapping=null;backing=organizing=menuOpen=editAccts=paySettings=adjust=editPreset=false;payDraft={amt:'',date:''};shut.clear();say('');
   addInterest();await loadBudgets();render();dailyCopy();return true;
 }
 async function switchBudget(id){
@@ -1989,7 +1996,8 @@ const HELP=[
     '**Spending Breakdown** shows which categories you spent the most on.',
     '**Income vs. Spending** compares what came in with what went out.',
     '**Net Worth** is what you have minus what you owe.',
-    '**Age of Money** is about how many days your money sits before you spend it. Higher is better.'],
+    '**Age of Money** is about how many days your money sits before you spend it. Higher is better.',
+    '**Wrap-up** shows how a finished month went. It also pops up on your budget when a new month starts.'],
     ['Tap **All accounts** at the top to choose which accounts count.'],'Go to Reports',helpGo('Reports')],
   ['organize','Grab','Organize categories','Add, move, rename or archive',[
     'Open **☰ > Organize categories**.',
@@ -2003,12 +2011,12 @@ const HELP=[
     'Turn **☰ > Show assigned** on or off to choose whether each category shows how much you assigned.'],
     [],'Open the menu',helpGo('Budget',()=>{menuOpen=true})]]],
 ['Keep it safe',[
-  ['backup','Save','Back up your budget','It’s only saved on this device',[
+  ['backup','Save','Back up your budget','So you never lose it',[
     'Open **☰ > Backup** and tap **Save a backup file**.',
     'Keep the file somewhere safe, like iCloud Drive or Google Drive.',
     'It can also save to Google Drive by itself. That takes a one-time setup with a small Google script, then its link goes in **Google Drive** on the Backup screen. From there you can also keep your devices in sync.',
     'To use it on a new phone, open the app there and tap **Restore from a backup** on the welcome screen.'],
-    ['You can also restore from **☰ > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device don’t show up on another.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
+    ['You can also restore from **☰ > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device only show up on another if you turn on **Sync my devices**.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
   ['budgets','NewDoc','Keep more than one budget','Start fresh without losing anything',[
     'Open **☰ > New budget** and follow the steps.',
     'To go back and forth, open **☰ > Switch budget**.'],
@@ -2105,7 +2113,7 @@ function budget(){
   return [h('div',{className:'top'},menu,Object.assign(btn('',()=>shift(-1),'nav prev'),{ariaLabel:'Previous month'}),monthBtn,Object.assign(btn('',()=>shift(1),'nav next'),{ariaLabel:'Next month'}),eye),
     menuOpen?h('div',{className:'mscrim',onclick:()=>{menuOpen=false;render()}}):'',
     panel&&h('div',{className:'menuat'},panel),
-    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':dueCard(show),planBar(),
+    h('div',{className:hidden?'hide':''},banner,reminder(),tools,pad_||month!==thisMonth()?'':wrapCard(),pad_||month!==thisMonth()?'':dueCard(show),planBar(),
     free<0?(()=>{
       const plan=takeBackPlan();if(!plan.length)return '';
       const names=[...new Set(plan.map(p=>catOf(p.id).name))];
@@ -2945,6 +2953,59 @@ function reportAccounts(){
   const all_=btn('Select all',()=>set([]),'rm');all_.style.color='var(--key)';draw();
   budgetSheet('Accounts in Reports',list,h('div',{style:'height:.7rem'}),err,btn('Done',closePicker,'go'),all_);
 }
+// ---- month wrap-up: what came in, where it went, what ran out and what was saved
+let wrapping=null; // the month being shown, or null
+const wrapName=m=>new Date(m+'-15').toLocaleDateString(undefined,{month:'long',...(m<addMonths(thisMonth(),-11)?{year:'numeric'}:{})});
+const firstMonth=()=>Object.keys(tx).filter(k=>tx[k].length).sort()[0]||'';
+function wrapOf(m){
+  const typeOf=id=>meta.accounts.find(a=>a.id===id)?.type,rows=(tx[m]||[]).filter(t=>inReports(t.acct)&&!t.mkt&&!t.id.startsWith('start-')),first=m===firstMonth();
+  const saves=c=>!!c&&!/^tax(es)?$/i.test(c.group.trim())&&/saving|retire|invest|\bira\b|401|emergency/i.test(c.group+' '+c.name);
+  const by={},put_=(k,v)=>by[k]=(by[k]||0)+v,into={},paired=new Set();let came=0,loose=0;
+  // money put straight into an investment account goes with the payment that sent it, when that was entered too
+  const straight=rows.filter(t=>t.amt>0&&!t.xfer&&typeOf(t.acct)==='Tracking');
+  straight.forEach(t=>{
+    const from=rows.find(x=>!paired.has(x)&&!x.xfer&&!isTrack(x.acct)&&x.amt===-t.amt&&Math.abs(Date.parse(x.date)-Date.parse(t.date))<=5*864e5);
+    if(from)paired.add(from);if(!from||!saves(catOf(from.cat)))into[t.acct]=(into[t.acct]||0)+t.amt;
+  });
+  rows.filter(t=>!isTrack(t.acct)&&!paired.has(t)).forEach(t=>{
+    if(t.xfer){
+      const to=legs(t).find(x=>x.id!==t.id)?.acct;
+      if(typeOf(to)==='Tracking'){if(t.amt<0&&!saves(catOf(t.cat)))into[to]=(into[to]||0)-t.amt}
+      else if(t.cat&&isLoan(to))put_(t.cat,-t.amt);
+    }else if(t.cat)put_(t.cat,-t.amt);else if(t.amt>0)came+=t.amt;else loose-=t.amt;
+  });
+  // a refund makes its category smaller. Anything past that is money that came in
+  const went=[];Object.entries(by).forEach(([id,v])=>{if(v>0)went.push({id,name:catOf(id)?.name||'Deleted category',v});else came-=v});
+  if(loose)went.push({id:'',name:'No category',v:loose});went.sort((a,b)=>b.v-a.v);
+  const spent=sum(went.map(x=>x.v)),made=t=>{const n=parseInt(t.id.slice(0,8),36);return n>17e11&&n<=Date.now()?n:Date.parse(t.date+'T12:00')};
+  // ran out: still short at the end of the month, or it was below zero when money was moved in
+  const covered=id=>{const l=(meta.log||[]).filter(e=>e.m===m&&e.id===id),mine=all().filter(t=>t.cat===id&&t.date.slice(0,7)<=m),end=available(id,m);
+    return sum(l.map((e,n)=>{if(!(e.v>0)||e.why==='Redo')return 0;const before=end-sum(l.slice(n).map(x=>x.v))-sum(mine.filter(t=>made(t)>(e.at||Date.parse(e.on+'T00:00'))).map(t=>t.amt));return Math.min(e.v,Math.max(0,-before))}))};
+  const over=went.filter(x=>x.id&&catOf(x.id)).map(x=>{const short=Math.min(x.v,Math.max(0,-available(x.id,m)));return {...x,short,v:Math.min(x.v,short+covered(x.id))}}).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+  // what was put in savings envelopes. The first month's amounts are mostly money that was already there
+  const saved=[...(first?[]:meta.cats.filter(saves).map(c=>({name:c.name,v:assigned(c.id,m)}))),...Object.entries(into).map(([id,v])=>({name:meta.accounts.find(a=>a.id===id)?.name||'Investments',v}))].filter(x=>x.v).sort((a,b)=>b.v-a.v);
+  const taxes=first?0:sum(meta.cats.filter(c=>/^tax(es)?$/i.test(c.group.trim())).map(c=>assigned(c.id,m)-Math.max(0,by[c.id]||0)));
+  return {came,spent,kept:came-spent,went,over,saved,savedAll:sum(saved.map(x=>x.v)),taxes,first,any:!!(came||spent||saved.length)};
+}
+function wrapUp(){
+  const m=wrapping,w=wrapOf(m),show=v=>hidden?'••••••':money(v),name=wrapName(m),ln=(a,b,c='')=>h('div',{className:'ln'},h('span',{},a),h('b',{className:c},b)),card=(title,...k)=>h('section',{className:'card wu'},h('h3',{},title),...k);
+  const top=w.went.slice(0,5),rest=sum(w.went.slice(5).map(x=>x.v)),back=addMonths(m,-1),was=!w.first&&back>firstMonth()?wrapOf(back).spent:0,d=w.spent-was;
+  const done=btn('Done',()=>{wrapping=null;render();$('view').scrollTop=0;scrollTo(0,0)},'on');
+  return [h('div',{className:'head'},h('h1',{},name+' wrap-up'),done),
+    !w.any?h('p',{className:'orghint'},'Nothing came in or went out this month.'):h('section',{className:'card wu'},h('small',{},w.kept<0?'You spent more than came in':'You kept'),h('div',{className:'kept'},show(Math.abs(w.kept))),
+      w.kept<0?h('small',{},'That came out of money you already had.'):h('small',{},'of the '+show(w.came)+' that came in'),w.taxes>0&&w.kept>0?h('small',{},show(Math.min(w.taxes,w.kept))+' of it is set aside for taxes'):'',
+      h('div',{className:'tri'},...[['Came in',w.came],['Spent',w.spent],...(w.saved.length||!w.first?[['Saved',w.savedAll]]:[])].map(([a,b])=>h('div',{},h('small',{},a),h('b',{},show(b)))))),
+    w.first&&w.any?h('p',{className:'orghint'},'This is the month you started, so it only shows part of it.'):'',
+    top.length?card('Where it went',...top.map(x=>h('div',{},ln(x.name,show(x.v)),h('div',{className:'wbar',ariaHidden:'true'},h('i',{style:'width:'+Math.max(2,Math.round(x.v/top[0].v*100))+'%'})))),rest?ln('Everything else',show(rest)):'',was&&d?h('small',{},show(Math.abs(d))+(d<0?' less':' more')+' than '+wrapName(back)):''):'',
+    top.length?card('Went over',...(w.over.length?w.over.map(x=>h('div',{},ln(x.name,show(x.v)+' over','ovr'),x.short<x.v?h('small',{style:'margin-top:-.4rem'},x.short?'You added some to cover it':'You added money to cover it'):'')):[h('div',{},'Nothing ran out. Nice work!')])):'',
+    w.saved.length?card('Saved',...w.saved.map(x=>ln(x.name,show(x.v)))):''];
+}
+const openWrap=m=>{closePad(true);wrapping=m;if(m===addMonths(thisMonth(),-1)&&meta.wrapSeen!==m&&!sampling){meta.wrapSeen=m;save('meta')}render();$('view').scrollTop=0;scrollTo(0,0)};
+// shows at the start of a new month, until it's been opened on any device
+function wrapCard(){
+  const m=addMonths(thisMonth(),-1);if(+iso(new Date()).slice(8)>14||(meta.wrapSeen||'')>=m||!wrapOf(m).any)return '';
+  return h('section',{className:'card wu wcard'},h('div',{},h('h3',{},wrapName(m)+' is done'),h('small',{},'See how the month went.')),btn('Wrap-up',()=>openWrap(m)));
+}
 function reports(){
   const tx_=k=>(tx[k]||[]).filter(t=>inReports(t.acct)),shownA=meta.accounts.filter(a=>inReports(a.id));
   const which=btn('',reportAccounts,'catbtn');which.append(h('span',{},shownA.length===meta.accounts.length?'All accounts':shownA.length<3?shownA.map(a=>a.name).join(' and '):shownA.length+' of '+meta.accounts.length+' accounts'));which.ariaLabel='Choose accounts for Reports: '+which.textContent;
@@ -2982,7 +3043,7 @@ function reports(){
   const money_=card('Age of Money',h('div',{className:'big'},age[5]==null?'Not enough data':age[5]+(age[5]===1?' Day':' Days')),
     h('div',{},'How long money sits before you spend it.'),
     chart('Age of money for six months','<polygon fill="var(--c2)" points="25,100 '+ys.map((v,i)=>x(i)+','+v).join(' ')+' 275,100"/>'+dots(ys)));
-  return [h('div',{className:'head'},h('h1',{},'Reports'),eye),monthBar(),h('div',{className:'row'},which),breakdown,versus,net,money_];
+  return [h('div',{className:'head'},h('h1',{},'Reports'),eye),monthBar(),h('div',{className:'row'},which),month<thisMonth()&&wrapOf(month).any?h('section',{className:'card wu wcard'},h('h3',{},wrapName(month)+' wrap-up'),btn('Open',()=>openWrap(month))):'',breakdown,versus,net,money_];
 }
 // Oldest money is spent first; the age is the average over the last 10 purchases.
 function ages(months){
@@ -3054,7 +3115,7 @@ const TABICONS={
   Reports:'<path d="M5 20v-7M12 20V4M19 20v-11"/>',
   Targets:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'};
 function tabButton(t){
-  const b=btn('',()=>{closePad(true);picked=null;sureDel=false;organizing=false;helping=null;acctOpen=null;menuOpen=false;tab=t;arm=null;render();$('view').scrollTop=0},t===tab?'on':'');
+  const b=btn('',()=>{closePad(true);picked=null;sureDel=false;organizing=false;helping=null;wrapping=null;acctOpen=null;menuOpen=false;tab=t;arm=null;render();$('view').scrollTop=0},t===tab?'on':'');
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+TABICONS[t]+'</svg><span>'+t+'</span>';
   return b;
 }
@@ -3111,7 +3172,7 @@ addEventListener('scroll',pin,{passive:true});
 function render(){
   sampleBar();
   $('tabs').replaceChildren(...Object.keys(TABICONS).map(tabButton));
-  $('view').replaceChildren(...(tab==='Budget'?budget():tab==='Targets'?targets():tab==='Paycheck'?paycheck():tab==='Reports'?reports():tab==='Accounts'?accounts():register()));
+  $('view').replaceChildren(...(wrapping?wrapUp():tab==='Budget'?budget():tab==='Targets'?targets():tab==='Paycheck'?paycheck():tab==='Reports'?reports():tab==='Accounts'?accounts():register()));
   shrink();if(sampling)document.documentElement.style.setProperty('--sbar',$('sbar').offsetHeight+'px');pin();
   if(menuOpen){const m=document.querySelector('.menuat .menu');if(m){m.style.setProperty('--sbh',sampling?$('sbar').offsetHeight+12+'px':'0px');m.scrollTop=menuTop}}
 }
