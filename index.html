@@ -752,6 +752,7 @@ button.subtx{border:0;background:none;color:inherit;font:inherit;text-align:left
 #view .ap .r2 .choice{padding-right:2.1rem;flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#view .ap .r2 .a{background:var(--btn);color:var(--bt)}#view .ap .r2 .n{background:none;color:var(--mute);padding:0 .55rem}
 .steps{margin:.2rem 0 .9rem;padding-left:1.3rem}.steps li{margin:.45rem 0;line-height:1.4}
 /* money calendar */
+#view .cgrid button.pay{background:var(--payc)}:root{--payc:#b5e6c4}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--payc:#1f6b40}}:root[data-theme=dark]{--payc:#1f6b40}.paykey{display:flex;align-items:center;gap:.5rem;margin:.7rem .3rem 0;color:var(--mute);font-size:.88rem}.paykey i{width:1rem;height:1rem;border-radius:5px;background:var(--payc)}
 .cal{padding:.8rem .6rem;margin:0 0 .8rem}.cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
 .cgrid .wd{text-align:center;color:var(--mute);font-size:.74rem;font-weight:700;padding-bottom:.2rem}
 #view .cgrid button{display:block;width:auto;min-width:0;min-height:52px;margin:0;padding:.25rem 0;border:0;border-radius:12px;background:none;box-shadow:none;color:inherit;font:inherit;font-weight:700;font-size:.92rem;text-align:center;line-height:1.2}
@@ -2185,7 +2186,7 @@ const HELP=[
 ['See and organize',[
   ['reports','Reports','Read your reports','Where your money goes',[
     '**Spending Breakdown** shows which categories you spent the most on.',
-    '**Calendar**, in the ☰ menu, shows the days your subscriptions come out.',
+    '**Calendar**, in the ☰ menu, shows the days your subscriptions come out and the days you get paid.',
     '**Top Places** shows who you pay most often. Subscriptions aren’t counted.',
     '**Income vs. Spending** compares what came in with what went out.',
     '**Net Worth** is what you have minus what you owe.',
@@ -2283,7 +2284,7 @@ function budget(){
     item('Grab','Organize categories',()=>{organizing=true;render();$('view').scrollTop=0},'Add, move, rename or archive'),
     archived().length?item('Box','Archived',()=>{render();archivedSheet()},archived().length+(archived().length===1?' category':' categories')):'',
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
-    sampling?'':item('Calendar','Calendar',()=>openCal(),'When your subscriptions come out'),
+    sampling?'':item('Calendar','Calendar',()=>openCal(),'Subscriptions and paydays'),
     item('History','Assignment history',()=>{histCat='';render()}),
     item('Gear','Settings',()=>{render();settingsSheet()},sampling?'What shows on your budget':'Backup, sync, emails and more'),
     look,
@@ -3172,21 +3173,23 @@ function calendarView(){
   const m=calOn,today=iso(new Date()),here=thisMonth(),list=subMonth(m),show=v=>hidden?'••••••':money(v),by={};list.forEach(x=>(by[x.d]=by[x.d]||[]).push(x));
   const small=v=>hidden?'•••':v>=100000?'$'+Math.round(v/100).toLocaleString('en-US'):money(v);
   const done=btn('Done',()=>{calOn=null;render();$('view').scrollTop=0;scrollTo(0,0)},'on'),cells=['S','M','T','W','T','F','S'].map(x=>h('div',{className:'wd',ariaHidden:'true'},x)),n=Number(lastDay(m).slice(8));
+  const pays=new Set();if(meta.payday)for(let d=nextPay(m+'-01');d.slice(0,7)===m;d=nextPay(dayAfter(d)))pays.add(d);
   for(let k=new Date(m+'-01T12:00').getDay();k>0;k--)cells.push(h('div',{}));
   for(let k=1;k<=n;k++){
-    const d=m+'-'+String(k).padStart(2,'0'),x=by[d],all_=x?.every(y=>y.paid),b=btn(String(k),()=>daySheet(d,x),[x?all_?'done':'out':'',d===today?'today':''].filter(Boolean).join(' '));
-    b.append(h('i',{}),h('small',{},x?small(sum(x.map(y=>y.v))):''));b.disabled=!x;b.ariaLabel=shortDay(d)+(x?', '+x.map(y=>y.name+' '+show(y.v)).join(', '):'');cells.push(b);
+    const d=m+'-'+String(k).padStart(2,'0'),x=by[d],pay=pays.has(d),all_=x?.every(y=>y.paid),b=btn(String(k),()=>daySheet(d,x||[],pay),[pay?'pay':'',x?all_?'done':'out':'',d===today?'today':''].filter(Boolean).join(' '));
+    b.append(h('i',{}),h('small',{},x?small(sum(x.map(y=>y.v))):''));b.disabled=!x&&!pay;b.ariaLabel=shortDay(d)+(pay?', payday':'')+(x?', '+x.map(y=>y.name+' '+show(y.v)).join(', '):'');cells.push(b);
   }
+  const key=pays.size?h('p',{className:'paykey'},h('i',{}),'Payday'):'';
   const nav=(t,to,label)=>Object.assign(btn('',()=>{calOn=to;render()},t),{ariaLabel:label,disabled:to<here||to>addMonths(here,11)}),paid=sum(list.filter(x=>x.paid).map(x=>x.v)),left=sum(list.filter(x=>!x.paid).map(x=>x.v));
   return [h('div',{className:'head'},h('h1',{},'Calendar'),done),
     h('div',{className:'row mbar'},nav('nav prev',addMonths(m,-1),'Previous month'),h('b',{},new Date(m+'-15').toLocaleDateString(undefined,{month:'long',year:'numeric'})),nav('nav next',addMonths(m,1),'Next month')),
-    h('section',{className:'card cal'},h('div',{className:'cgrid'},...cells)),
+    h('section',{className:'card cal'},h('div',{className:'cgrid'},...cells),key),
     h('section',{className:'card coming'},h('h3',{},'Subscriptions'),
       ...(list.length?[...list.map(x=>h('div',{className:'evt'+(x.paid?' was':'')},h('small',{},shortDay(x.d)),h('span',{},x.name,subNote(x)?h('em',{},subNote(x)):''),h('b',{},(x.paid?'✓ ':'')+show(x.v)))),h('div',{className:'evt sumd'},h('span',{},paid&&left?'Still coming':'Total'),h('b',{},show(paid&&left?left:paid+left)))]:[h('div',{},(meta.subs||[]).length?'None come out this month.':'Add a subscription in Targets and it will show up here.')]))];
 }
-function daySheet(d,list){
+function daySheet(d,list,pay){
   const show=v=>hidden?'••••••':money(v);
-  budgetSheet(new Date(d+'T12:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}),h('div',{className:'card',style:'padding:.3rem 1rem'},...list.map(x=>h('div',{className:'evt'+(x.paid?' was':'')},h('span',{},x.name,subNote(x)?h('em',{},subNote(x)):''),h('b',{},(x.paid?'✓ ':'')+show(x.v)))),list.length>1?h('div',{className:'evt sumd'},h('span',{},'Total'),h('b',{},show(sum(list.map(x=>x.v))))):''));
+  budgetSheet(new Date(d+'T12:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}),h('div',{className:'card',style:'padding:.3rem 1rem'},pay?h('div',{className:'evt'},h('span',{},'Payday')):'',...list.map(x=>h('div',{className:'evt'+(x.paid?' was':'')},h('span',{},x.name,subNote(x)?h('em',{},subNote(x)):''),h('b',{},(x.paid?'✓ ':'')+show(x.v)))),list.length>1?h('div',{className:'evt sumd'},h('span',{},'Total'),h('b',{},show(sum(list.map(x=>x.v))))):''));
 }
 // ---- emails: the app writes them ahead of time, and the Google script sends each one on its day
 const MAILS={daily:[['all','Every day'],['some','Only when it matters'],['','Off']],week:[['1','Every Sunday'],['','Off']],hour:[5,6,7,8,9,10,12,17,20].map(x=>[String(x),x===12?'Noon':(x%12)+(x<12?' AM':' PM')])};
@@ -3246,7 +3249,7 @@ async function mailSoon(){
 }
 // things that are set once and mostly left alone
 // goes up by one with every update
-const VERSION=1,VERSION_DAY='Jan 1, 2027';
+const VERSION=2,VERSION_DAY='Jan 1, 2027';
 // compares this copy with the one online. The first request skips the saved offline copy, so being offline never looks like being up to date
 async function newestVersion(){
   const at=location.pathname;if(location.protocol!=='https:'||!(await fetch(at,{method:'HEAD',cache:'no-store'})).ok)return 0;
