@@ -967,6 +967,41 @@ function tooClose(a,b){
 }
 // a payment counts for the subscription it was added for. The name only matters when it isn't tied to one, so a renamed subscription keeps its old payments
 const paysFor=(t,x)=>t.sub===x.id||!(meta.subs||[]).some(y=>y.id===t.sub)&&nameKey(t.payee)===nameKey(x.name);
+// "same amount every paycheck": a small jar for one subscription. Each paycheck adds the same amount, plus extra on the first one if it's needed
+// even = {since, had: left from the months before, kept: already put in that month, pre: needed before the first paycheck, from: first paycheck, first: extra, each}
+const isEven=x=>!!(x.even&&meta.payday&&x.every!=='y');
+function evenPuts(x,m){
+  const e=x.even,out=[];if(m<e.since.slice(0,7))return null;
+  if(m===e.since.slice(0,7)&&e.kept)out.push({d:e.since,amt:e.kept,kept:true});
+  if(e.pre&&e.pre.d.slice(0,7)===m)out.push({d:e.pre.d,amt:e.pre.amt});
+  const one=nextPay(e.from);for(let d=nextPay(m+'-01'>e.from?m+'-01':e.from);d.slice(0,7)===m;d=nextPay(dayAfter(d)))out.push({d,amt:e.each+(d===one?e.first||0:0)});
+  return out.sort((a,b)=>a.d.localeCompare(b.d));
+}
+// what's in the jar at the end of a month: everything put in, less every payment
+function evenLeft(x,m){
+  const c=catOf(x.cat),from=x.even.since.slice(0,7);if(!c||m<from)return 0;
+  let v=x.even.had||0;for(let k=from;k<=m;k=addMonths(k,1))v+=fillOf(c,k).f[x.id]||0;
+  return v+sum(all().filter(t=>t.cat===x.cat&&t.amt<0&&t.date>=from+'-01'&&t.date.slice(0,7)<=m&&paysFor(t,x)).map(t=>t.amt));
+}
+// works out the jar for a subscription, counting what's already been put in for it
+function jarNow(old){
+  const here=thisMonth(),c=old&&catOf(old.cat);
+  return {kept:c?fillOf(c,here).f[old.id]||0:0,had:old&&isEven(old)?evenLeft(old,addMonths(here,-1)):0,paid:old?sum(all().filter(t=>t.cat===old.cat&&t.amt<0&&t.date.slice(0,7)===here&&paysFor(t,old)).map(t=>-t.amt)):0};
+}
+// the next paycheck that hasn't been planned yet
+function firstPay(today){
+  const d=nextPay(today),ids=paydays(),done=ids.length&&ids.every(id=>(meta.planDone||[]).includes(id));
+  return done&&all().some(t=>ids.includes(t.id)&&nearPay(t.date)===d)?nextPay(dayAfter(d)):d;
+}
+function makeEven(x,old,{had,kept,paid}=jarNow(old)){
+  const today=iso(new Date()),PP={w:52/12,b:26/12,m:1}[meta.payday.every],avg=x.amt*PER[x.every]/PP,each=avg>=1000?Math.ceil(avg/100-1e-9)*100:Math.ceil(avg/5-1e-9)*5;
+  const last=old?all().reduce((a,t)=>t.cat===old.cat&&t.amt<0&&t.date>a&&paysFor(t,old)?t.date:a,''):'',from=firstPay(today),end=moveDay(today,500),dues=[];for(let d=nextDue(x,last>=today?dayAfter(last):today);d<=end;d=nextDue(x,dayAfter(d)))dues.push(d);
+  let have=had+kept-paid,pre=null;
+  // a payment on payday itself comes out before the paycheck lands
+  const early=dues.filter(d=>d<=from).length*x.amt-have;if(early>0){pre={d:dues.find((d,i)=>(i+1)*x.amt>have),amt:early};have+=early}
+  let first=0;dues.forEach((d,i)=>{let n=0;for(let p=from;p<d;p=nextPay(dayAfter(p)))n++;if(n)first=Math.max(first,(i+1)*x.amt-have-n*each)});
+  return {since:today,had,kept,...(pre?{pre}:{}),from,first,each};
+}
 // each subscription in a month: what was paid, and the dates still coming
 function subParts(id,m){
   const mine=all().filter(t=>t.cat===id&&t.amt<0);
@@ -974,7 +1009,8 @@ function subParts(id,m){
     const all_=mine.filter(t=>paysFor(t,x)),last=all_.reduce((a,t)=>t.date>a?t.date:a,x.date),paid=all_.filter(t=>t.date.slice(0,7)===m).sort((a,b)=>a.date.localeCompare(b.date)),due=[];
     let from=dayAfter(last);const next=from;if(from<m+'-01')from=m+'-01';
     for(let d=nextDue(x,from);d.slice(0,7)===m;d=nextDue(x,dayAfter(d)))due.push(d);
-    return {x,next,paid,due,total:x.every==='y'?yearShare(x,m):x.amt*due.length-sum(paid.map(t=>t.amt))};
+    const puts=isEven(x)?evenPuts(x,m):null;
+    return {x,next,paid,due,puts,total:x.every==='y'?yearShare(x,m):puts?sum(puts.map(i=>i.amt)):x.amt*due.length-sum(paid.map(t=>t.amt))};
   });
 }
 const subsIn=(id,m)=>Math.round(sum(subParts(id,m).map(p=>p.total)));
@@ -984,7 +1020,7 @@ const shortDay=d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'shor
 function fillOf(c,m){
   const parts=subParts(c.id,m),kept=meta.subFill?.[m]||{},items=[],f={};
   parts.forEach(p=>{
-    const list=p.x.every==='y'?[{d:p.paid[0]?.date||p.due[0]||'9'+nextDue(p.x,p.next),amt:p.total}]:[...p.paid.map(t=>({d:t.date,amt:-t.amt})),...p.due.map(d=>({d,amt:p.x.amt}))].sort((a,b)=>a.d.localeCompare(b.d));
+    const list=p.x.every==='y'?[{d:p.paid[0]?.date||p.due[0]||'9'+nextDue(p.x,p.next),amt:p.total}]:p.puts||[...p.paid.map(t=>({d:t.date,amt:-t.amt})),...p.due.map(d=>({d,amt:p.x.amt}))].sort((a,b)=>a.d.localeCompare(b.d));
     let from=0;p.items=list.filter(i=>i.amt>0).map(i=>{const v={...i,id:p.x.id,from,to:from+i.amt};from=v.to;return v});
     p.total=from;f[p.x.id]=Math.min(kept[p.x.id]||0,from);items.push(...p.items);
   });
@@ -998,7 +1034,9 @@ function fillOf(c,m){
 function yearSaved(c,m){
   const here=thisMonth(),memo={},at=k=>memo[k]=memo[k]||fillOf(c,k),out={};
   let pool=available(c.id,m);
-  for(let k=here;k<=m;k=addMonths(k,1)){const w=at(k);w.parts.forEach(p=>{if(p.x.every!=='y')pool-=Math.max(0,w.f[p.x.id]+sum(p.paid.map(t=>t.amt)))})}
+  for(let k=here;k<=m;k=addMonths(k,1)){const w=at(k);w.parts.forEach(p=>{if(p.x.every!=='y'&&!p.puts)pool-=Math.max(0,w.f[p.x.id]+sum(p.paid.map(t=>t.amt)))})}
+  // jars first: what's in them belongs to them
+  at(m).parts.filter(p=>p.puts).forEach(p=>{const v=Math.max(0,Math.min(evenLeft(p.x,m),Math.max(0,pool)));pool-=v;out[p.x.id]={x:p.x,due:nextDue(p.x,p.next),saved:v,held:v}});
   const list=at(m).parts.filter(p=>p.x.every==='y'&&!p.paid.length).map(p=>{
     const x=p.x,due=nextDue(x,p.next),by=due.slice(0,7),plan=x.first&&by<=x.first.slice(0,7);let want=plan?x.had||0:0;
     for(let k=plan?x.start:addMonths(by,-11);k<=m;k=addMonths(k,1))want+=at(k).f[x.id]||0;
@@ -1013,7 +1051,7 @@ function yearSaved(c,m){
 function subText(c,av,m){
   const here=thisMonth(),today=iso(new Date());if(m<here||!(meta.subs||[]).some(x=>x.cat===c.id))return '';
   const parts=subParts(c.id,m),coming=parts.flatMap(p=>p.due.map(d=>({d,name:p.x.name,amt:p.x.amt}))).sort((a,b)=>a.d.localeCompare(b.d));
-  if(parts.some(p=>p.x.every==='y'))av-=sum(Object.values(yearSaved(c,m)).filter(l=>l.due.slice(0,7)!==m).map(l=>l.held));
+  if(parts.some(p=>p.x.every==='y'||p.puts))av-=sum(Object.values(yearSaved(c,m)).map(l=>l.x.every==='y'?l.due.slice(0,7)!==m?l.held:0:Math.max(0,l.held-l.x.amt*(parts.find(p=>p.x.id===l.x.id)?.due.length||0))));
   let need=0;
   for(const [i,t] of coming.entries()){need+=t.amt;if(coming[i+1]?.d!==t.d&&need>av)return hidden?'••••••':'Needs '+money(need-av)+(t.d<today?' for ':' by ')+shortDay(t.d)}
   const ahead=coming.filter(t=>t.d>=today),later=ahead.length||m>here?ahead:parts.map(p=>({d:nextDue(p.x,p.next>today?p.next:today),name:p.x.name,amt:p.x.amt})).sort((a,b)=>a.d.localeCompare(b.d));
@@ -1038,7 +1076,7 @@ function subSheet(c,msg=''){
     save('meta');again(t);
   };
   // what can come back out: not what already paid for something this month, and never more than the category still has
-  const canTake=p=>p.x.every==='y'&&p.paid.length?0:Math.max(0,Math.min(available(c.id,month),w.f[p.x.id]-(p.x.every==='y'?0:sum(p.paid.map(t=>-t.amt)))));
+  const canTake=p=>p.puts?Math.max(0,Math.min(available(c.id,month),w.f[p.x.id],evenLeft(p.x,month))):p.x.every==='y'&&p.paid.length?0:Math.max(0,Math.min(available(c.id,month),w.f[p.x.id]-(p.x.every==='y'?0:sum(p.paid.map(t=>-t.amt)))));
   const takeBack_=(p,v)=>put_(-v,{...w.f,[p.x.id]:w.f[p.x.id]-v},assigned(c.id,month)-v>=w.done?show(v)+' went back. '+p.x.name+' is still covered by extra money in '+c.name+'.':'');
   // the first tap asks, the second one does it. Tapping anything else cancels
   const twice=(b,ask,rest,go)=>{
@@ -1048,13 +1086,14 @@ function subSheet(c,msg=''){
   const note=p=>{
     const paid=p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',y=saved[p.x.id],k=p.items.filter(i=>w.f[p.x.id]>=i.to).length,n=p.items.length,due=nextDue(p.x,p.next);
     if(p.x.every==='y')return y?show(y.saved)+' of '+show(p.x.amt)+' saved, due '+full(y.due):old?show(p.x.amt)+' a year'+(paid?', '+paid.toLowerCase().replace(/^paid (.)/,(_,a)=>'paid '+a.toUpperCase()):''):paid+'. Next due '+full(due);
+    if(p.puts&&!old)return (y?show(y.saved):show(0))+' saved, '+show(p.x.amt)+' due '+full(y?.due||due);
     if(!n)return due.slice(0,7)>month?'Next '+full(due):'Nothing this month';
     if(old||n===1)return [paid,p.due.length?(paid?'coming ':'')+days(p.due):''].filter(Boolean).join(', ');
     return k===n?'All '+n+' in'+(paid?', p'+paid.slice(1):''):(k?k+' of '+n+' in, next':'Next')+' to fill: '+shortDay(p.items[k].d);
   };
   const row=p=>{
     const id=p.x.id,next=p.items.find(i=>w.f[id]<i.to),y=saved[id],text=h('span',{},p.x.name,h('small',{},note(p)),y?h('div',{className:'prog',ariaHidden:'true'},h('i',{style:'width:'+(hidden?0:Math.min(100,Math.round(y.saved/p.x.amt*100)))+'%'})):'');
-    if(old||!p.total)return h('div',{className:'subrow'},text,p.total||old?h('b',{},show(p.total)):'');
+    if(old||!p.total)return h('div',{className:'subrow'},text,p.total||old?h('b',{},show(old&&p.puts?sum(p.paid.map(t=>-t.amt)):p.total)):'');
     const back=canTake(p);
     if(!next){
       const says='✓ '+show(p.total);if(!back)return h('div',{className:'subrow'},text,h('span',{className:'subin',ariaLabel:show(p.total)+' is in'},says));
@@ -1120,7 +1159,7 @@ function payPlan(){
   const ids=paydays();if(ids.every(id=>(meta.planDone||[]).includes(id)))return null;
   const today=iso(new Date()),paid=all().filter(t=>ids.includes(t.id)).map(t=>t.date).sort().at(-1),start=nearPay(paid)||paid;
   let end=nextPay(dayAfter(start));if(end<=today)end=nextPay(dayAfter(today));
-  const first=start.slice(0,7)<month?month:start.slice(0,7)>month?month:start.slice(0,7),third=meta.payday.every==='b'&&Number(start.slice(8))>28,due=new Map(),year=[];
+  const first=start.slice(0,7)<month?month:start.slice(0,7)>month?month:start.slice(0,7),third=meta.payday.every==='b'&&Number(start.slice(8))>28,due=new Map(),year=[],even=new Map();
   meta.cats.filter(c=>!c.arch&&(meta.subs||[]).some(x=>x.cat===c.id)).forEach(c=>{
     for(let m=first;m<=end.slice(0,7);m=addMonths(m,1)){
       const w=fillOf(c,m);
@@ -1128,13 +1167,14 @@ function payPlan(){
         const f=w.f[p.x.id],yearly=p.x.every==='y',items=p.items.filter(i=>i.to>f&&(yearly?m===first||i.d<end:i.d<end));if(!items.length)return;
         const to=items.at(-1).to,put={m,cat:c.id,sub:p.x.id,to,v:to-f};
         if(yearly){const d=nextDue(p.x,p.next);year.push({d,name:p.x.name,note:p.paid.length?'Next due '+shortDay(d):'Due '+shortDay(d),v:put.v,puts:[put]});return}
+        if(p.puts){const e=even.get(p.x.id)||even.set(p.x.id,{d:nextDue(p.x,p.next),name:p.x.name,note:'For '+shortDay(nextDue(p.x,p.next)),v:0,puts:[]}).get(p.x.id);e.v+=put.v;e.puts.push(put);return}
         const row=due.get(p.x.id)||due.set(p.x.id,{days:[],name:p.x.name,v:0,puts:[]}).get(p.x.id);row.v+=put.v;row.puts.push(put);row.days.push(...items.map(i=>i.d));
       });
     }
   });
   const list=[...due.values()].map(r=>({...r,d:r.days[0],note:r.days.map((d,i)=>i&&d.slice(0,7)===r.days[i-1].slice(0,7)?Number(d.slice(8)):shortDay(d)).join(', ')}));
   const halves=halvesDue().map(c=>{const av=available(c.id,month),n=payCount(c,av+halfOf(c));return {d:'',name:c.name,note:payCount(c,av)+' → '+n+(n===1?' payment':' payments'),v:halfOf(c),bill:c,puts:[{m:month,cat:c.id,v:halfOf(c)}]}});
-  const by=(a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name),secs=[['Due before your next check',list.sort(by)],['Half payments',halves],['Saving for yearly',year.sort(by)]].filter(x=>x[1].length);
+  const by=(a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name),secs=[['Due before your next check',list.sort(by)],['Same every paycheck',[...even.values()].sort(by)],['Half payments',halves],['Saving for yearly',year.sort(by)]].filter(x=>x[1].length);
   let left=ready();const on=new Set();
   // the 3rd check of a month leaves the halves off, since two already make a whole payment
   secs.flatMap(x=>x[1]).forEach(r=>{if(r.v<=left&&!(third&&r.bill)){on.add(r);left-=r.v}});
@@ -1177,7 +1217,7 @@ function paydaySheet(then){
     info.textContent='After that: '+shortDay(a)+' and '+shortDay(b)+'.'+(more.length?' Months with 3 paychecks: '+more.map(d=>new Date(d+'T12:00').toLocaleDateString(undefined,{month:'long',year:'numeric'})).join(', ')+'.':'');
   };
   date.onchange=date.oninput=every.onchange=tell;
-  const done=()=>{if(!date.value)return err.textContent='Pick a payday.';meta.payday=read();save('meta');closePicker();render();if(then&&payPlan())planSheet();else brief('Saved your payday.')};
+  const done=()=>{if(!date.value)return err.textContent='Pick a payday.';const today=iso(new Date()),old=meta.payday,jars=(meta.subs||[]).filter(isEven).map(x=>[x,jarNow(x)]);meta.payday=read();if(old&&(old.every!==meta.payday.every||nextPay(today,old)!==nextPay(today)))jars.forEach(([x,now])=>{x.even=makeEven(x,x,now);subTarget(x.cat)});save('meta');closePicker();render();if(then&&payPlan())planSheet();else brief('Saved your payday.')};
   budgetSheet('When do you get paid?',h('label',{},'Next payday',date),h('label',{},'How often',every),info,err,btn('Save',done,'go'),then?btn('Not now',()=>{meta.planDone=paydays();save('meta');closePicker();render()},'rm plainb'):'');$('picker').enter_=done;tell();
 }
 const toneOf=(c,m)=>{const av=available(c.id,m);return av<0?'over':targetOf(c,m)>assigned(c.id,m)?'under':av>0?'ok':'zero'};
@@ -2468,6 +2508,7 @@ function newSub(old){
   const show=v=>hidden?'••••••':money(v),today=iso(new Date()),here=today.slice(0,7),cats=meta.cats.filter(c=>isSub(c.id)&&!c.arch&&!c.card),from=meta.accounts.filter(a=>!outside(a));
   const name=h('input',{placeholder:'Who charges you?',autocomplete:'off',value:old?.name||''}),amt=h('input',{inputMode:'decimal',placeholder:'$0.00',autocomplete:'off',value:old?(old.amt/100).toFixed(2):'',onfocus:e=>e.target.select()}),every=select(EVERY.slice(1),old?.every||'m','Repeats'),date=h('input',{type:'date',min:today,ariaLabel:'Next payment',value:was||''});
   const cat=select(cats.map(c=>[c.id,c.name]),cats.some(c=>c.id===old?.cat)?old.cat:cats[0]?.id,'Category'),pays=old&&from.some(a=>a.id===subAcct(old))?subAcct(old):(from.includes(mainAcct())?mainAcct():from[0])?.id,acct=select(from.map(a=>[a.id,a.name]),pays,'Paid from');
+  const same=h('input',{type:'checkbox',checked:!!old&&isEven(old),ariaLabel:'Same amount every paycheck'}),sameRow=h('label',{className:'setrow',style:'margin-bottom:.8rem'},h('span',{},'Same amount every paycheck',h('small',{},'Saves a little from each one')),same);
   const err=h('p',{className:'err',role:'status'}),info=h('p',{className:'why',style:'margin:0 0 .8rem'});
   const read=()=>{
     const x={name:name.value.trim(),amt:Math.max(0,cents(amt.value)),every:every.value};
@@ -2485,10 +2526,18 @@ function newSub(old){
     const y={...old,name:x.name,amt:x.amt,every:x.every,...(x.date?{date:x.date,day:x.day}:{})};delete y.first;delete y.start;delete y.had;
     return x.every==='y'&&x.first?old.every==='y'?replan(old,y,x.first):{...y,first:x.first,start:x.start}:y;
   };
-  const tell=()=>{const x=read();info.textContent=x.every==='y'&&x.first&&x.amt&&date.value>=today?(yearShare(x,x.start)?'Sets aside '+show(yearShare(x,x.start))+' a month, starting in '+new Date(x.start+'-15').toLocaleDateString(undefined,{month:'long'})+'.':'You already have enough put away for this.'):cats.length?'':'This adds a Subscriptions category to your budget.'};
-  amt.addEventListener('input',()=>setTimeout(tell));every.onchange=date.onchange=date.oninput=tell;
+  // kept as it is when nothing about the money changed, worked out again when it did
+  const jar=x=>{
+    const {even,...rest}=x;if(!same.checked||!meta.payday||x.every==='y'||!x.amt||!date.value)return rest;
+    return old&&isEven(old)&&x.amt===old.amt&&x.every===old.every&&date.value===was?{...rest,even:old.even}:{...rest,even:makeEven(rest,old)};
+  };
+  const tell=()=>{const x=read();sameRow.hidden=!meta.payday||every.value==='y';
+    const e=jar(x).even;if(e&&date.value>=today&&e!==old?.even)return info.textContent=(e.pre?'Needs '+show(e.pre.amt)+' by '+shortDay(e.pre.d)+'. ':'')+(e.first?'Puts in '+show(e.each+e.first)+' on '+shortDay(e.from)+', then '+show(e.each)+' every paycheck.':'Puts in '+show(e.each)+' every paycheck, starting '+shortDay(e.from)+'.');
+    if(e)return info.textContent='Puts in '+show(e.each)+' every paycheck.';
+    info.textContent=x.every==='y'&&x.first&&x.amt&&date.value>=today?(yearShare(x,x.start)?'Sets aside '+show(yearShare(x,x.start))+' a month, starting in '+new Date(x.start+'-15').toLocaleDateString(undefined,{month:'long'})+'.':'You already have enough put away for this.'):cats.length?'':'This adds a Subscriptions category to your budget.'};
+  amt.addEventListener('input',()=>setTimeout(tell));every.onchange=date.onchange=date.oninput=same.onchange=tell;
   const done=()=>{
-    const x=read();
+    const x=jar(read());
     if(!x.name)return err.textContent='Enter a name.';
     if(!x.amt)return err.textContent='Enter an amount.';
     if(!date.value)return err.textContent='Pick the next payment date.';
@@ -2511,7 +2560,7 @@ function newSub(old){
   const field=(label,node)=>h('label',{},label,node);
   [name,amt,date].forEach(n=>n.addEventListener('input',()=>{err.textContent=''}));
   let sure=false;const rm=!old?'':btn('Remove subscription',()=>{if(!sure){sure=true;rm.textContent='Tap again to remove';return}meta.subs=meta.subs.filter(y=>y!==old);subTarget(old.cat);closePicker();save('meta');render();brief('Removed '+old.name+'.')},'rm');
-  budgetSheet(old?'Edit subscription':'Add subscription',field('Name',name),field('Amount',amt),field('Repeats',every),field('Next payment',date),from.length>1?field('Paid from',acct):'',cats.length>1?field('Category',cat):'',info,err,btn(old?'Save':'Add',done,'go'),rm);$('picker').enter_=done;tell();
+  budgetSheet(old?'Edit subscription':'Add subscription',field('Name',name),field('Amount',amt),field('Repeats',every),field('Next payment',date),from.length>1?field('Paid from',acct):'',cats.length>1?field('Category',cat):'',sameRow,info,err,btn(old?'Save':'Add',done,'go'),rm);$('picker').enter_=done;tell();
 }
 // the oldest payment of a subscription that's due and hasn't been added or skipped. Weekly to monthly ones look back about two months, yearly ones a year
 function dueOf(x){
@@ -2607,7 +2656,7 @@ function drawSheet(){
     if(!xf&&d.every&&d.dir===-1&&isSub(d.cat)&&!d.payee.trim()){drawSheet();return alertIn('Name the payee so the subscription can be tracked.')}
     if((d.dir===-1||(xf&&isLoan(d.to)))&&!d.cat&&!isTrack(d.acct)&&!editing?.id.startsWith('start-')){drawSheet();return alertIn('Choose a category.')}
     d.ownSub=editing?.sub;const twin=ok===true||xf?null:subTwin(d,editing?.sub);if(twin)return twinSheet(twin,d,x=>saveIt(true,x));
-    const usual=once?.amt,sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
+    const usual=once?.amt,jar_=(meta.subs||[]).filter(isEven).map(x=>[x,x.amt,x.every,nextDue(x)]),sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
     if(d.pay)payLearn(d.pay,d);
     if(d.cat==='_rta')d.cat='';
     const touched=new Set((editing?legs(editing):[]).map(drop)),base={date:d.date,payee:d.payee.trim(),memo:d.memo.trim()};
@@ -2615,6 +2664,7 @@ function drawSheet(){
       const x=uid(),mixed=isTrack(d.acct)!==isTrack(d.to);
       [[d.acct,-v],[d.to,v]].forEach(([acct,amt])=>touched.add(put({...base,id:uid(),xfer:x,payee:'Transfer',amt,acct,cat:mixed&&!isTrack(acct)?d.cat:''})));
     }else touched.add(put({...base,id:editing?editing.id:d.pay&&!all().some(t=>t.id===d.pay.id)?d.pay.id:uid(),amt:v,cat:isTrack(d.acct)?'':d.cat,acct:d.acct,...(editing?.mkt&&isTrack(d.acct)?{mkt:true}:{}),...(sub?{sub}:{}),...(editing?.split&&v>0?{split:editing.split,tax:taxOf(editing),logged:editing.logged||false}:{})}));
+    jar_.forEach(([x,amt,every,due])=>{if(meta.subs.includes(x)&&isEven(x)&&(x.amt!==amt||x.every!==every||x.id===sub&&(v!==-amt||d.date!==due&&nextDue(x,dayAfter(d.date))!==nextDue({...x,date:due},dayAfter(due))))){x.even=makeEven(x,x);subTarget(x.cat);save('meta')}});
     touched.forEach(m=>save('t-'+m));if(d.pay)payOver(d.pay.id);closeSheet();
   };
   const alertIn=t=>{el.querySelector('.msg').textContent=t};
