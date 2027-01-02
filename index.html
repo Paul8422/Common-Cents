@@ -1850,11 +1850,15 @@ function payLearn(p,d){
   if(c&&d.dir!==0&&d.acct!==x.acct)meta.payCards={...(meta.payCards||{}),[c]:d.acct};
 }
 function paySheetFor(p,x,cat){openSheet(null,{cur:x.amt,pad:!x.amt,dir:x.back?1:-1,date:x.date,payee:x.name,cat:cat||(x.back?'':null),acct:x.acct,picked:!!cat,pay:p})}
-function addPay(p,x,cat){
+function addPay(p,x,cat,due){
+  const s=x.back?null:(meta.subs||[]).find(y=>y.cat===cat&&nameKey(y.name)===nameKey(x.name)),off=s&&offDay(s,x.date);
+  if(off&&due===undefined)return offDaySheet(s,x.date,off,v=>addPay(p,x,cat,v));
+  const was=s&&{...s},back=()=>{if(off){s.date=was.date;if(was.day)s.day=was.day;else delete s.day}};
   const t={id:p.id,date:x.date,payee:x.name,memo:'',amt:x.back?x.amt:-x.amt,cat,acct:x.acct};
   if(all().some(y=>y.id===t.id)){payOver(p.id);return render()}
-  save('t-'+put(t));payOver(p.id);render();
-  brief('Added '+x.name+'.',()=>{const y=all().find(z=>z.id===t.id);if(y)save('t-'+drop(y));payAgain(p)});
+  if(off){s.day=due?s.day||Number(s.date.slice(8)):Number(x.date.slice(8));s.date=due||x.date}
+  save('t-'+put(t));payOver(p.id);if(s){fixEven();save('meta')}render();
+  brief('Added '+x.name+'.',()=>{back();const y=all().find(z=>z.id===t.id);if(y)save('t-'+drop(y));payAgain(p)});
 }
 function payCard(show){
   const list=waitingPays();if(!list.length)return '';
@@ -2485,6 +2489,22 @@ function renamePays(x,name){
   const list=x.name===name?[]:all().filter(t=>t.amt<0&&t.cat===x.cat&&paysFor(t,x)&&t.payee!==name).map(t=>[t,t.payee]),call=f=>{list.forEach(([t,was])=>{t.payee=f(was)});new Set(list.map(([t])=>t.date.slice(0,7))).forEach(m=>save('t-'+m))};
   call(()=>name);return [list.length,()=>call(was=>was)];
 }
+// when a payment's date isn't the day it was due: which due date it was for, and the next one either way. Nothing when it makes no difference
+function offDay(x,date,due,editing){
+  if(date<=x.date)return null;
+  const last=all().reduce((a,t)=>t!==editing&&t.cat===x.cat&&t.amt<0&&t.date>a&&paysFor(t,x)?t.date:a,x.date);
+  if(editing)due=x.date;else if(date<=last)return null;
+  if(!due){due=nextDue(x,dayAfter(last));for(let n;(n=nextDue(x,dayAfter(due)))<=date;)due=n}
+  if(date===due)return null;
+  const stay=nextDue({...x,date:due>x.date?due:x.date,day:x.day||Number(x.date.slice(8))},dayAfter(date>due?date:due)),move=nextDue({...x,date,day:Number(date.slice(8))},dayAfter(date));
+  return stay===move?null:{due,stay,move};
+}
+function offDaySheet(x,date,{due,stay,move},go){
+  const full=d=>shortDay(d)+(d.slice(0,4)!==date.slice(0,4)?', '+d.slice(0,4):''),pick=(t,note,fn)=>{const b=btn('',()=>{closePicker();fn()},'twinb');b.append(t,h('small',{},note));return b};
+  budgetSheet('Change the due date?',h('p',{className:'why twin'},x.name+' was due '+shortDay(due)+', and this payment is '+shortDay(date)+'.'),
+    pick('Keep the due date','Next one is due '+full(stay),()=>go(due)),
+    pick('Change it','Count from this payment. Next one is due '+full(move),()=>go('')));
+}
 function twinSheet({x,own,differs},d,go){
   const mine=subSays({amt:d.cur,every:d.every}),first=h('input',{value:x.name,autocomplete:'off'}),name=h('input',{value:d.payee.trim(),autocomplete:'off'}),err=h('p',{className:'err',role:'status'});
   const other=()=>{
@@ -2512,7 +2532,7 @@ function syncSub(d,oldId){
   const id=was?was.id:uid();
   if(!on)meta.subs=meta.subs.filter(x=>x!==was);
   else if(!was)meta.subs.push({id,cat:d.cat,name,amt:d.cur,every:d.every,date:d.date,day:Number(d.date.slice(8))});
-  else Object.assign(was,{cat:d.cat,name,every:d.every},d.date>=was.date?{amt:d.cur,date:d.date,day:d.due===d.date?was.day||Number(was.date.slice(8)):Number(d.date.slice(8))}:{});
+  else Object.assign(was,{cat:d.cat,name,every:d.every},d.date>=was.date?{amt:d.cur,date:d.keep||d.date,day:d.keep||d.due===d.date?was.day||Number(was.date.slice(8)):Number(d.date.slice(8))}:{});
   if(prev)subTarget(prev);
   if(on)subTarget(d.cat);save('meta');
   return on?id:'';
@@ -2674,7 +2694,7 @@ function drawSheet(){
     };
     return box;
   };
-  const saveIt=(ok,once)=>{
+  const saveIt=(ok,once,asked)=>{
     solve();
     const xf=d.dir===0,v=d.cur*(xf?1:d.dir);
     if(xf&&!d.to){drawSheet();return alertIn('Add a second account to make a transfer.')}
@@ -2683,6 +2703,10 @@ function drawSheet(){
     if(!xf&&d.every&&d.dir===-1&&isSub(d.cat)&&!d.payee.trim()){drawSheet();return alertIn('Name the payee so the subscription can be tracked.')}
     if((d.dir===-1||(xf&&isLoan(d.to)))&&!d.cat&&!isTrack(d.acct)&&!editing?.id.startsWith('start-')){drawSheet();return alertIn('Choose a category.')}
     d.ownSub=editing?.sub;const twin=ok===true||xf?null:subTwin(d,editing?.sub);if(twin)return twinSheet(twin,d,x=>saveIt(true,x));
+    if(!asked){
+      d.keep='';const s=!xf&&d.every&&d.dir===-1&&isSub(d.cat)?(meta.subs||[]).find(x=>x.id===editing?.sub)||(meta.subs||[]).find(x=>x.cat===d.cat&&nameKey(x.name)===nameKey(d.payee)):null,off=s&&s.every===d.every&&!(editing&&editing.date===d.date)?offDay(s,d.date,d.due,editing?.sub===s.id?editing:null):null;
+      if(off)return offDaySheet(s,d.date,off,due=>{d.keep=due;saveIt(ok,once,true)});
+    }
     const usual=once?.amt,jar_=(meta.subs||[]).filter(isEven).map(x=>[x,x.amt,x.every]),sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
     if(d.pay)payLearn(d.pay,d);
     if(d.cat==='_rta')d.cat='';
@@ -3270,7 +3294,7 @@ async function mailSoon(){
 }
 // things that are set once and mostly left alone
 // goes up by one with every update
-const VERSION=3,VERSION_DAY='Jan 1, 2027';
+const VERSION=4,VERSION_DAY='Jan 1, 2027';
 // compares this copy with the one online. The first request skips the saved offline copy, so being offline never looks like being up to date
 async function newestVersion(){
   const at=location.pathname;if(location.protocol!=='https:'||!(await fetch(at,{method:'HEAD',cache:'no-store'})).ok)return 0;
