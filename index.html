@@ -998,10 +998,22 @@ function makeEven(x,old,{had,kept,paid}=jarNow(old)){
   const last=old?all().reduce((a,t)=>t.cat===old.cat&&t.amt<0&&t.date>a&&paysFor(t,old)?t.date:a,''):'',from=firstPay(today),end=moveDay(today,500),dues=[];for(let d=nextDue(x,last>=today?dayAfter(last):today);d<=end;d=nextDue(x,dayAfter(d)))dues.push(d);
   let have=had+kept-paid,pre=null;
   // a payment on payday itself comes out before the paycheck lands
-  const early=dues.filter(d=>d<=from).length*x.amt-have;if(early>0){pre={d:dues.find((d,i)=>(i+1)*x.amt>have),amt:early};have+=early}
+  const early=dues.filter(d=>d<=from).length*x.amt-have;if(early>0){pre={d:have<0?today:dues.find((d,i)=>(i+1)*x.amt>have),amt:early};have+=early}
   let first=0;dues.forEach((d,i)=>{let n=0;for(let p=from;p<d;p=nextPay(dayAfter(p)))n++;if(n)first=Math.max(first,(i+1)*x.amt-have-n*each)});
   return {since:today,had,kept,...(pre?{pre}:{}),from,first,each};
 }
+// true when the amounts planned wouldn't cover the payments coming up, like after one was paid early
+function evenShort(x){
+  const c=catOf(x.cat),today=iso(new Date()),here=thisMonth(),end=addMonths(here,8);if(!c)return false;
+  const evs=[];let f=fillOf(c,here).f[x.id]||0,bal=evenLeft(x,here);
+  (evenPuts(x,here)||[]).forEach(i=>{const got=Math.min(f,i.amt);f-=got;if(i.amt>got)evs.push([i.d<today?today:i.d,i.amt-got])});
+  for(let m=addMonths(here,1);m<=end;m=addMonths(m,1))(evenPuts(x,m)||[]).forEach(i=>evs.push([i.d,i.amt]));
+  const last=all().reduce((a,t)=>t.cat===x.cat&&t.amt<0&&t.date>a&&paysFor(t,x)?t.date:a,'');
+  for(let d=nextDue(x,last>=today?dayAfter(last):today);d.slice(0,7)<=end;d=nextDue(x,dayAfter(d)))evs.push([d,-x.amt]);
+  return evs.sort((a,b)=>a[0].localeCompare(b[0])||b[1]-a[1]).some(e=>(bal+=e[1])<0);
+}
+// works out the amount again for any that would come up short
+function fixEven(){const bad=(meta.subs||[]).filter(x=>isEven(x)&&evenShort(x));bad.forEach(x=>{x.even=makeEven(x,x);subTarget(x.cat)});if(bad.length)save('meta');return bad.length}
 // each subscription in a month: what was paid, and the dates still coming
 function subParts(id,m){
   const mine=all().filter(t=>t.cat===id&&t.amt<0);
@@ -1086,7 +1098,7 @@ function subSheet(c,msg=''){
   const note=p=>{
     const paid=p.paid.length?'Paid '+days(p.paid.map(t=>t.date)):'',y=saved[p.x.id],k=p.items.filter(i=>w.f[p.x.id]>=i.to).length,n=p.items.length,due=nextDue(p.x,p.next);
     if(p.x.every==='y')return y?show(y.saved)+' of '+show(p.x.amt)+' saved, due '+full(y.due):old?show(p.x.amt)+' a year'+(paid?', '+paid.toLowerCase().replace(/^paid (.)/,(_,a)=>'paid '+a.toUpperCase()):''):paid+'. Next due '+full(due);
-    if(p.puts&&!old)return (y?show(y.saved):show(0))+' saved, '+show(p.x.amt)+' due '+full(y?.due||due);
+    if(p.puts&&!old)return (p.paid.length?'Paid '+shortDay(p.paid.at(-1).date)+'. ':'')+(y?show(y.saved):show(0))+' saved, '+show(p.x.amt)+' due '+full(y?.due||due);
     if(!n)return due.slice(0,7)>month?'Next '+full(due):'Nothing this month';
     if(old||n===1)return [paid,p.due.length?(paid?'coming ':'')+days(p.due):''].filter(Boolean).join(', ');
     return k===n?'All '+n+' in'+(paid?', p'+paid.slice(1):''):(k?k+' of '+n+' in, next':'Next')+' to fill: '+shortDay(p.items[k].d);
@@ -1759,7 +1771,7 @@ async function startSync(){
 }
 // a new device: shows what's there and asks before replacing anything
 async function joinSync(link,done){
-  const [url,key]=link.split('#');if(!LINK.test(url)||!/^[a-z0-9]{40,}$/.test(key||''))return 'That isn’t a sync link. Copy it from the other device, in Backup > Google Drive.';
+  const [url,key]=link.split('#');if(!LINK.test(url)||!/^[a-z0-9]{40,}$/.test(key||''))return 'That isn’t a sync link. Copy it from the other device, in Settings > Google Drive and sync.';
   const r=await askScript(url,{key,rev:-1});if(r.bad)return r.bad;if(!r.text)return 'There’s no budget to sync yet. Open the app on your other device first.';
   // this device was connected before: carry on where it was, keeping anything added since
   if(syncOn()&&syncState().out&&syncState().base&&url===drive().url){setSync({key,out:'',bad:'',next:''});closePicker();await sync();render();brief('Connected again.');done?.();return ''}
@@ -1866,7 +1878,7 @@ function driveSheet(){
   if(d.url&&syncOn()&&!out){
     const box=h('div',{}),off=btn('Disconnect all other devices',disconnectSheet,'rm');off.hidden=true;
     const go=btn('Sync now',async()=>{if(await busy(go,'Syncing…',async()=>{closePicker();return sync()})){render();brief('Synced.')}else driveSheet()},'go');
-    const copy=btn('Copy sync link for another device',async()=>{const t=d.url+'#'+syncState().key;try{await navigator.clipboard.writeText(t);err.textContent='Copied. On the other device, paste it in Backup > Google Drive.'}catch(e){err.replaceChildren(h('input',{value:t,readOnly:true,ariaLabel:'Sync link',onfocus:e=>e.target.select()}))}},'go two');
+    const copy=btn('Copy sync link for another device',async()=>{const t=d.url+'#'+syncState().key;try{await navigator.clipboard.writeText(t);err.textContent='Copied. On the other device, paste it in Settings > Google Drive and sync.'}catch(e){err.replaceChildren(h('input',{value:t,readOnly:true,ariaLabel:'Sync link',onfocus:e=>e.target.select()}))}},'go two');
     budgetSheet('Google Drive',p(driveNote()),h('b',{},'Your devices'),box,err,go,copy,h('p',{className:'why twin',style:'padding-top:.7rem'},'Anyone with the sync link can see and change your budget, so keep it private.'),btn('Turn off on this device',()=>{askScript(d.url,{op:'leave',key:syncState().key,dev:device()});devTold=0;setSync(null);setDrive(null);closePicker();render();brief('Off on this device. Your budget is still here, and in Drive.')},'rm'),off);
     deviceList(box,off);return;
   }
@@ -2134,7 +2146,7 @@ const HELP=[
     'Check how it will be split.',
     'Tap **Split this paycheck**. It adds the pay to your main bank account and puts each part in its category.',
     'What’s left goes to Ready to assign for you to split up.'],
-    ['To change the percentages, tap {Gear}, then **Adjust rates and categories**. Savings, giving and family contribution can be a percent or a set dollar amount.','If taxes already come out of your pay, tap {Gear} and check **W-2 job**.','To type over an amount your paycheck filled in, turn on **☰ > Edit paycheck amounts**.'],'Go to Paycheck',helpGo('Paycheck')],
+    ['To change the percentages, tap {Gear}, then **Adjust rates and categories**. Savings, giving and family contribution can be a percent or a set dollar amount.','If taxes already come out of your pay, tap {Gear} and check **W-2 job**.','To type over an amount your paycheck filled in, turn on **☰ > Settings > Edit paycheck amounts**.'],'Go to Paycheck',helpGo('Paycheck')],
   ['colors','Tick','What the colors mean','Green, yellow, red and gray',[],
     [],'Go to my budget',helpGo('Budget')],
   ['move','Swap','Move money','Cover a category that went over',[
@@ -2189,15 +2201,15 @@ const HELP=[
   ['look','Moon','Change how it looks','Light, dark and hidden amounts',[
     'Open **☰** and pick **Auto**, **Light** or **Dark**. Auto follows your phone.',
     'Tap {Eye} to hide your amounts when someone might see your screen. Tap it again to show them.',
-    'Turn **☰ > Show assigned** on or off to choose whether each category shows how much you assigned.'],
+    'Turn **☰ > Settings > Show assigned** on or off to choose whether each category shows how much you assigned.'],
     [],'Open the menu',helpGo('Budget',()=>{menuOpen=true})]]],
 ['Keep it safe',[
   ['backup','Save','Back up your budget','So you never lose it',[
-    'Open **☰ > Backup** and tap **Save a backup file**.',
+    'Open **☰ > Settings > Backup** and tap **Save a backup file**.',
     'Keep the file somewhere safe, like iCloud Drive or Google Drive.',
     'It can also save to Google Drive by itself. That takes a one-time setup with a small Google script, then its link goes in **Google Drive** on the Backup screen. From there you can also keep your devices in sync.',
     'To use it on a new phone, open the app there and tap **Restore from a backup** on the welcome screen.'],
-    ['You can also restore from **☰ > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device only show up on another if you turn on **Sync my devices**.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
+    ['You can also restore from **☰ > Settings > Backup**. That replaces the budget that’s open on that device.','If you delete the app or clear your browser’s data, your budget can be erased. A backup file is how you get it back.','The app also keeps its own copy each day you use it, for the last 7 days it changed. Those are only on this device too.','Changes on one device only show up on another if you turn on **Sync my devices**.'],'Go to Backup',helpGo('Budget',()=>{backing=true})],
   ['budgets','NewDoc','Keep more than one budget','Start fresh without losing anything',[
     'Open **☰ > New budget** and follow the steps.',
     'To go back and forth, open **☰ > Switch budget**.'],
@@ -2264,12 +2276,6 @@ function budget(){
   menu.ariaLabel='Menu';menu.ariaExpanded=String(menuOpen);
   const item=(k,label,fn,note)=>{const b=btn('',()=>{menuOpen=false;fn();},'mi');b.innerHTML=svgOf(k);b.append(h('span',{},label,note?h('small',{},note):''));return b};
   const fillTargets=()=>record('Filled targets',()=>{let left=ready();meta.cats.filter(c=>!taxCat(c)).forEach(c=>{const add=c.arch?0:Math.min(left,targetOf(c,month)-assigned(c.id,month));if(add>0){assign(c.id,assigned(c.id,month)+add);left-=add}})});
-  const editPay=btn('',()=>{editPreset=!editPreset;render()},'mi');
-  editPay.innerHTML=svgOf('Pencil');editPay.append(h('span',{},'Edit paycheck amounts',h('small',{},'Lets you type over what your paycheck filled in')),h('i',{className:'sw'}));
-  editPay.setAttribute('role','switch');editPay.ariaChecked=String(editPreset);
-  const seeAs=btn('',()=>{showAs=!showAs;try{localStorage.setItem('cc-assigned',showAs?'1':'0')}catch(e){}render()},'mi');
-  seeAs.innerHTML=svgOf('Eye');seeAs.append(h('span',{},'Show assigned',h('small',{},'Under each category name')),h('i',{className:'sw'}));
-  seeAs.setAttribute('role','switch');seeAs.ariaChecked=String(showAs);
   const look=h('div',{className:'mi'});look.innerHTML=svgOf('Moon');
   look.append(h('span',{},'Look'),h('div',{className:'seg',role:'group',ariaLabel:'Look'},...[['','Auto'],['light','Light'],['dark','Dark']].map(([v,name])=>{
     const b=btn(name,()=>{theme=v;setTheme(v);try{v?localStorage.setItem('cc-theme',v):localStorage.removeItem('cc-theme')}catch(e){}render()},theme===v?'on':'');b.ariaPressed=String(theme===v);return b})));
@@ -2279,9 +2285,8 @@ function budget(){
     item('Target','Fill targets',()=>{fillTargets();render()},'Assigns money until each target is met'),
     sampling?'':item('Calendar','Calendar',()=>openCal(),'When your subscriptions come out'),
     item('History','Assignment history',()=>{histCat='';render()}),
-    sampling?'':item('Save','Backup',()=>{backing=true;render()}),
-    sampling||col?'':item('Gear','Settings',()=>{render();settingsSheet()},'Apple Pay, emails and payday'),
-    look,seeAs,editPay,
+    item('Gear','Settings',()=>{render();settingsSheet()},sampling?'What shows on your budget':'Backup, sync, emails and more'),
+    look,
     ...(col||sampling?[]:[budgets.length?item('Stack','Switch budget',()=>{render();budgetList()},'Open now: '+budgetName()):'',item('NewDoc','New budget',()=>{render();startSetup(true)},'Your current budget is kept')]),
     item('Help','How to use',()=>openHelp(''),'A guide to every feature'));
   const planBar=()=>{
@@ -2346,7 +2351,7 @@ function iconText(b,k,after){const t=h('span',{},b.textContent);b.innerHTML=svgO
 const icon=k=>{const i=h('i',{});i.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+PADICONS[k]+'</svg>';return i};
 function openPad(c,fixed){
   closePad(true);say('');arm=null;shown=c.id;
-  pad_={id:c.id,cur:assigned(c.id,month),acc:0,op:'',fresh:true,typed:false,fixed,rise:true,msg:fixed?'Set by your paycheck. Change this in the ☰ menu.':''};
+  pad_={id:c.id,cur:assigned(c.id,month),acc:0,op:'',fresh:true,typed:false,fixed,rise:true,msg:fixed?'Set by your paycheck. Change this in ☰ > Settings.':''};
   render();pad_.rise=false;
   document.querySelector('.plan .sel')?.scrollIntoView({block:'nearest'});
 }
@@ -2656,7 +2661,7 @@ function drawSheet(){
     if(!xf&&d.every&&d.dir===-1&&isSub(d.cat)&&!d.payee.trim()){drawSheet();return alertIn('Name the payee so the subscription can be tracked.')}
     if((d.dir===-1||(xf&&isLoan(d.to)))&&!d.cat&&!isTrack(d.acct)&&!editing?.id.startsWith('start-')){drawSheet();return alertIn('Choose a category.')}
     d.ownSub=editing?.sub;const twin=ok===true||xf?null:subTwin(d,editing?.sub);if(twin)return twinSheet(twin,d,x=>saveIt(true,x));
-    const usual=once?.amt,jar_=(meta.subs||[]).filter(isEven).map(x=>[x,x.amt,x.every,nextDue(x)]),sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
+    const usual=once?.amt,jar_=(meta.subs||[]).filter(isEven).map(x=>[x,x.amt,x.every]),sub=xf?'':syncSub(d,editing?.sub);if(once){once.amt=usual;subTarget(once.cat);save('meta')}
     if(d.pay)payLearn(d.pay,d);
     if(d.cat==='_rta')d.cat='';
     const touched=new Set((editing?legs(editing):[]).map(drop)),base={date:d.date,payee:d.payee.trim(),memo:d.memo.trim()};
@@ -2664,7 +2669,7 @@ function drawSheet(){
       const x=uid(),mixed=isTrack(d.acct)!==isTrack(d.to);
       [[d.acct,-v],[d.to,v]].forEach(([acct,amt])=>touched.add(put({...base,id:uid(),xfer:x,payee:'Transfer',amt,acct,cat:mixed&&!isTrack(acct)?d.cat:''})));
     }else touched.add(put({...base,id:editing?editing.id:d.pay&&!all().some(t=>t.id===d.pay.id)?d.pay.id:uid(),amt:v,cat:isTrack(d.acct)?'':d.cat,acct:d.acct,...(editing?.mkt&&isTrack(d.acct)?{mkt:true}:{}),...(sub?{sub}:{}),...(editing?.split&&v>0?{split:editing.split,tax:taxOf(editing),logged:editing.logged||false}:{})}));
-    jar_.forEach(([x,amt,every,due])=>{if(meta.subs.includes(x)&&isEven(x)&&(x.amt!==amt||x.every!==every||x.id===sub&&(v!==-amt||d.date!==due&&nextDue(x,dayAfter(d.date))!==nextDue({...x,date:due},dayAfter(due))))){x.even=makeEven(x,x);subTarget(x.cat);save('meta')}});
+    jar_.forEach(([x,amt,every])=>{if(meta.subs.includes(x)&&isEven(x)&&(x.amt!==amt||x.every!==every||x.id===sub&&v!==-amt)){x.even=makeEven(x,x);subTarget(x.cat);save('meta')}});fixEven();
     touched.forEach(m=>save('t-'+m));if(d.pay)payOver(d.pay.id);closeSheet();
   };
   const alertIn=t=>{el.querySelector('.msg').textContent=t};
@@ -3241,12 +3246,18 @@ async function mailSoon(){
 }
 // things that are set once and mostly left alone
 function settingsSheet(){
-  const on=syncOn()&&!syncState().out,p=meta.payday,row=(icon_,name,note,fn)=>{const b=btn('',()=>{closePicker();fn()},'setgo');b.innerHTML=svgOf(icon_);b.append(h('span',{},name,h('small',{},note)),h('i',{className:'more'}));return b},need='Turn on sync in Google Drive first',m=meta.mail||{},kinds=[m.daily?'daily':'',m.week?'weekly':''].filter(Boolean).join(' and ');
-  budgetSheet('Settings',h('div',{className:'card',style:'padding:.2rem 1rem'},
+  const on=syncOn()&&!syncState().out,row=(icon_,name,note,fn)=>{const b=btn('',()=>{closePicker();fn()},'setgo');b.innerHTML=svgOf(icon_);b.append(h('span',{},name,h('small',{},note)),h('i',{className:'more'}));return b},need='Turn on sync in Google Drive first',m=meta.mail||{},kinds=[m.daily?'daily':'',m.week?'weekly':''].filter(Boolean).join(' and ');
+  const flip=(icon_,name,note,get,set)=>{const b=btn('',()=>{set(!get());b.ariaChecked=String(get());render()},'setgo');b.innerHTML=svgOf(icon_);b.append(h('span',{},name,h('small',{},note)),h('i',{className:'sw'}));b.setAttribute('role','switch');b.ariaChecked=String(get());return b};
+  const card=(...rows)=>h('div',{className:'card',style:'padding:.2rem 1rem;margin-bottom:.9rem'},...rows);
+  budgetSheet('Settings',sampling||col?'':card(
     row('Card','Apple Pay purchases',on?'Waiting for you to add: '+waitingPays().length:need,()=>on?appleSheet():driveSheet()),
     row('Mail','Email reminders',!on?need:kinds?kinds[0].toUpperCase()+kinds.slice(1):'Off',()=>on?mailSheet():driveSheet()),
-    row('Calendar','Payday',p?PAYS.find(x=>x[0]===p.every)[1]+', next '+shortDay(nextPay(iso(new Date()))):'Not set',()=>paydaySheet()),
-    row('Cloud','Google Drive and sync',driveNote(),()=>driveSheet())));
+    row('Cloud','Google Drive and sync',driveNote(),()=>driveSheet()),
+    row('Save','Backup','Save or restore a backup file',()=>{backing=true;render();$('view').scrollTop=0})),
+    sampling||!col?'':card(row('Save','Backup','Save or restore a backup file',()=>{backing=true;render();$('view').scrollTop=0})),
+    card(
+      flip('Eye','Show assigned','Under each category name',()=>showAs,v=>{showAs=v;try{localStorage.setItem('cc-assigned',v?'1':'0')}catch(e){}}),
+      flip('Pencil','Edit paycheck amounts','Lets you type over what your paycheck filled in',()=>editPreset,v=>{editPreset=v})));
 }
 function mailSheet(){
   const set={daily:'',week:'',hour:'7',...(meta.mail||{})},err=h('p',{className:'err',role:'status'},'Checking…'),p=t=>h('p',{className:'why twin'},t),evs=meta.cats.filter(c=>!c.arch&&!isSub(c.id)&&!taxish(c));
@@ -3513,6 +3524,7 @@ function render(){
   dailyCopy();toDrive();
   try{localStorage.setItem('cc-active',meta.bid||'')}catch(e){}
   if(fixStart(meta))save('meta');
+  try{fixEven()}catch(e){}
   addInterest();render();loadBudgets();if(fresh&&!syncOn()&&await isNew())startSetup();
   if(location.protocol==='https:'){navigator.storage?.persist?.().catch(()=>{});navigator.serviceWorker?.register('sw.js').catch(()=>{})}
 })();
