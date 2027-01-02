@@ -971,10 +971,23 @@ const paysFor=(t,x)=>t.sub===x.id||!(meta.subs||[]).some(y=>y.id===t.sub)&&nameK
 // "same amount every paycheck": a small jar for one subscription. Each paycheck adds the same amount, plus extra on the first one if it's needed
 // even = {since, had: left from the months before, kept: already put in that month, pre: needed before the first paycheck, from: first paycheck, first: extra, each}
 const isEven=x=>!!(x.even&&meta.payday&&x.every!=='y');
+// a monthly bill paid every 2 weeks is split in half: two paychecks cover one bill, and one is skipped when the next bill is already covered
+const isHalf=x=>x.every==='m'&&meta.payday?.every==='b';
+function halfPuts(x,end){
+  const e=x.even,out=[],day=e.day||Number(e.due.slice(8)),after=d=>nextDue({date:e.due,every:'m',day},dayAfter(d));let jar=e.have,due=e.due;
+  for(let p=nextPay(e.from);p<=end;p=nextPay(dayAfter(p))){
+    while(due<=p){jar-=x.amt;due=after(due)}
+    if(jar>=x.amt)continue;
+    const put=nextPay(dayAfter(p))<due?Math.min(e.each,x.amt-jar):x.amt-jar>e.each/2?Math.max(e.each,x.amt-jar):x.amt-jar;
+    out.push({d:p,amt:put});jar+=put;
+  }
+  return out;
+}
 function evenPuts(x,m){
   const e=x.even,out=[];if(m<e.since.slice(0,7))return null;
   if(m===e.since.slice(0,7)&&e.kept)out.push({d:e.since,amt:e.kept,kept:true});
   if(e.pre&&e.pre.d.slice(0,7)===m)out.push({d:e.pre.d,amt:e.pre.amt});
+  if(e.half)return [...out,...halfPuts(x,m+'-31').filter(i=>i.d.slice(0,7)===m)].sort((a,b)=>a.d.localeCompare(b.d));
   const one=nextPay(e.from);for(let d=nextPay(m+'-01'>e.from?m+'-01':e.from);d.slice(0,7)===m;d=nextPay(dayAfter(d)))out.push({d,amt:e.each+(d===one?e.first||0:0)});
   return out.sort((a,b)=>a.d.localeCompare(b.d));
 }
@@ -1000,6 +1013,7 @@ function makeEven(x,old,{had,kept,paid}=jarNow(old)){
   let have=had+kept-paid,pre=null;
   // a payment on payday itself comes out before the paycheck lands
   const early=dues.filter(d=>d<=from).length*x.amt-have;if(early>0){pre={d:have<0?today:dues.find((d,i)=>(i+1)*x.amt>have),amt:early};have+=early}
+  if(isHalf(x))return {since:today,had,kept,...(pre?{pre}:{}),from,first:0,each:Math.ceil(x.amt/2),half:true,have,due:dues[0],day:x.day||Number(x.date.slice(8))};
   let first=0;dues.forEach((d,i)=>{let n=0;for(let p=from;p<d;p=nextPay(dayAfter(p)))n++;if(n)first=Math.max(first,(i+1)*x.amt-have-n*each)});
   return {since:today,had,kept,...(pre?{pre}:{}),from,first,each};
 }
@@ -1014,7 +1028,12 @@ function evenShort(x){
   return evs.sort((a,b)=>a[0].localeCompare(b[0])||b[1]-a[1]).some(e=>(bal+=e[1])<0);
 }
 // works out the amount again for any that would come up short
-function fixEven(){const bad=(meta.subs||[]).filter(x=>isEven(x)&&evenShort(x));bad.forEach(x=>{x.even=makeEven(x,x);subTarget(x.cat)});if(bad.length)save('meta');return bad.length}
+function evenOld(x){
+  const e=x.even,c=catOf(x.cat);if(!c)return false;if(!!e.half!==isHalf(x))return true;
+  if(e.kept&&e.since.slice(0,7)===thisMonth()&&(fillOf(c,thisMonth()).f[x.id]||0)<e.kept)return true;
+  return !!e.half&&(x.day||Number(x.date.slice(8)))!==e.day;
+}
+function fixEven(){const bad=(meta.subs||[]).filter(x=>isEven(x)&&(evenOld(x)||evenShort(x)));bad.forEach(x=>{x.even=makeEven(x,x);subTarget(x.cat)});if(bad.length)save('meta');return bad.length}
 // each subscription in a month: what was paid, and the dates still coming
 function subParts(id,m){
   const mine=all().filter(t=>t.cat===id&&t.amt<0);
@@ -1187,7 +1206,7 @@ function payPlan(){
   });
   const list=[...due.values()].map(r=>({...r,d:r.days[0],note:r.days.map((d,i)=>i&&d.slice(0,7)===r.days[i-1].slice(0,7)?Number(d.slice(8)):shortDay(d)).join(', ')}));
   const halves=halvesDue().map(c=>{const av=available(c.id,month),n=payCount(c,av+halfOf(c));return {d:'',name:c.name,note:payCount(c,av)+' → '+n+(n===1?' payment':' payments'),v:halfOf(c),bill:c,puts:[{m:month,cat:c.id,v:halfOf(c)}]}});
-  const by=(a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name),secs=[['Due before your next check',list.sort(by)],['Same every paycheck',[...even.values()].sort(by)],['Half payments',halves],['Saving for yearly',year.sort(by)]].filter(x=>x[1].length);
+  const by=(a,b)=>a.d.localeCompare(b.d)||a.name.localeCompare(b.name),secs=[['Due before your next check',list.sort(by)],['Split between paychecks',[...even.values()].sort(by)],['Half payments',halves],['Saving for yearly',year.sort(by)]].filter(x=>x[1].length);
   let left=ready();const on=new Set();
   // the 3rd check of a month leaves the halves off, since two already make a whole payment
   secs.flatMap(x=>x[1]).forEach(r=>{if(r.v<=left&&!(third&&r.bill)){on.add(r);left-=r.v}});
@@ -2514,7 +2533,7 @@ function newSub(old){
   const show=v=>hidden?'••••••':money(v),today=iso(new Date()),here=today.slice(0,7),cats=meta.cats.filter(c=>isSub(c.id)&&!c.arch&&!c.card),from=meta.accounts.filter(a=>!outside(a));
   const name=h('input',{placeholder:'Who charges you?',autocomplete:'off',value:old?.name||''}),amt=h('input',{inputMode:'decimal',placeholder:'$0.00',autocomplete:'off',value:old?(old.amt/100).toFixed(2):'',onfocus:e=>e.target.select()}),every=select(EVERY.slice(1),old?.every||'m','Repeats'),date=h('input',{type:'date',min:today,ariaLabel:'Next payment',value:was||''});
   const cat=select(cats.map(c=>[c.id,c.name]),cats.some(c=>c.id===old?.cat)?old.cat:cats[0]?.id,'Category'),pays=old&&from.some(a=>a.id===subAcct(old))?subAcct(old):(from.includes(mainAcct())?mainAcct():from[0])?.id,acct=select(from.map(a=>[a.id,a.name]),pays,'Paid from');
-  const same=h('input',{type:'checkbox',checked:!!old&&isEven(old),ariaLabel:'Same amount every paycheck'}),sameRow=h('label',{className:'setrow',style:'margin-bottom:.8rem'},h('span',{},'Same amount every paycheck',h('small',{},'Saves a little from each one')),same);
+  const same=h('input',{type:'checkbox',checked:!!old&&isEven(old),ariaLabel:'Split between paychecks'}),sameRow=h('label',{className:'setrow',style:'margin-bottom:.8rem'},h('span',{},'Split between paychecks',h('small',{},'Saves for it a little at a time')),same);
   const err=h('p',{className:'err',role:'status'}),info=h('p',{className:'why',style:'margin:0 0 .8rem'});
   const read=()=>{
     const x={name:name.value.trim(),amt:Math.max(0,cents(amt.value)),every:every.value};
@@ -2538,7 +2557,9 @@ function newSub(old){
     return old&&isEven(old)&&x.amt===old.amt&&x.every===old.every&&date.value===was?{...rest,even:old.even}:{...rest,even:makeEven(rest,old)};
   };
   const tell=()=>{const x=read();sameRow.hidden=!meta.payday||every.value==='y';
-    const e=jar(x).even;if(e&&date.value>=today&&e!==old?.even)return info.textContent=(e.pre?'Needs '+show(e.pre.amt)+' by '+shortDay(e.pre.d)+'. ':'')+(e.first?'Puts in '+show(e.each+e.first)+' on '+shortDay(e.from)+', then '+show(e.each)+' every paycheck.':'Puts in '+show(e.each)+' every paycheck, starting '+shortDay(e.from)+'.');
+    const plan=jar(x),e=plan.even;
+    if(e?.half){const [a,b]=halfPuts(plan,moveDay(today,80)),need=e.pre?'Needs '+show(e.pre.amt)+' by '+shortDay(e.pre.d)+'. ':'';return info.textContent=need+(Math.abs(a.amt-e.each)>1?'Puts in '+show(a.amt)+' on '+shortDay(a.d)+', then half, '+show(e.each)+', each paycheck.':'Puts in half, '+show(e.each)+', each paycheck'+(a.d>e.from?', starting '+shortDay(a.d):'')+'.')+' Skips one when the next bill is covered.'}
+    if(e&&date.value>=today&&e!==old?.even)return info.textContent=(e.pre?'Needs '+show(e.pre.amt)+' by '+shortDay(e.pre.d)+'. ':'')+(e.first?'Puts in '+show(e.each+e.first)+' on '+shortDay(e.from)+', then '+show(e.each)+' every paycheck.':'Puts in '+show(e.each)+' every paycheck, starting '+shortDay(e.from)+'.');
     if(e)return info.textContent='Puts in '+show(e.each)+' every paycheck.';
     info.textContent=x.every==='y'&&x.first&&x.amt&&date.value>=today?(yearShare(x,x.start)?'Sets aside '+show(yearShare(x,x.start))+' a month, starting in '+new Date(x.start+'-15').toLocaleDateString(undefined,{month:'long'})+'.':'You already have enough put away for this.'):cats.length?'':'This adds a Subscriptions category to your budget.'};
   amt.addEventListener('input',()=>setTimeout(tell));every.onchange=date.onchange=date.oninput=same.onchange=tell;
@@ -3249,7 +3270,7 @@ async function mailSoon(){
 }
 // things that are set once and mostly left alone
 // goes up by one with every update
-const VERSION=2,VERSION_DAY='Jan 1, 2027';
+const VERSION=3,VERSION_DAY='Jan 1, 2027';
 // compares this copy with the one online. The first request skips the saved offline copy, so being offline never looks like being up to date
 async function newestVersion(){
   const at=location.pathname;if(location.protocol!=='https:'||!(await fetch(at,{method:'HEAD',cache:'no-store'})).ok)return 0;
