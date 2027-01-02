@@ -3245,6 +3245,21 @@ async function mailSoon(){
   mailBusy=true;try{const r=await askScript(drive().url,{op:'mail',key,plan:JSON.parse(body)});if(syncState().key===key&&!r.bad)setSync({mail:mark})}finally{mailBusy=false}
 }
 // things that are set once and mostly left alone
+// goes up by one with every update
+const VERSION=1,VERSION_DAY='Jan 1, 2027';
+// compares this copy with the one online. The first request skips the saved offline copy, so being offline never looks like being up to date
+async function newestVersion(){
+  const at=location.pathname;if(location.protocol!=='https:'||!(await fetch(at,{method:'HEAD',cache:'no-store'})).ok)return 0;
+  return Number((await (await fetch(at,{cache:'no-store'})).text()).match(/const VERSION=(\d+)/)?.[1]||0);
+}
+function versionRow(){
+  const note=h('small',{role:'status'},'Checking…'),box=h('div',{className:'setgo'},h('span',{},'Version '+VERSION,note));
+  newestVersion().catch(()=>0).then(n=>{
+    note.textContent=!n?'From '+VERSION_DAY+'. Couldn’t check for a newer one.':n>VERSION?'Version '+n+' is ready':'You’re on the latest, from '+VERSION_DAY;
+    if(n>VERSION){const b=btn('Update',()=>location.reload(),'go');b.style.cssText='width:auto;min-height:40px;margin:0;padding:0 1.1rem;flex:none';box.append(b)}
+  });
+  return box;
+}
 function settingsSheet(){
   const on=syncOn()&&!syncState().out,row=(icon_,name,note,fn)=>{const b=btn('',()=>{closePicker();fn()},'setgo');b.innerHTML=svgOf(icon_);b.append(h('span',{},name,h('small',{},note)),h('i',{className:'more'}));return b},need='Turn on sync in Google Drive first',m=meta.mail||{},kinds=[m.daily?'daily':'',m.week?'weekly':''].filter(Boolean).join(' and ');
   const flip=(icon_,name,note,get,set)=>{const b=btn('',()=>{set(!get());b.ariaChecked=String(get());render()},'setgo');b.innerHTML=svgOf(icon_);b.append(h('span',{},name,h('small',{},note)),h('i',{className:'sw'}));b.setAttribute('role','switch');b.ariaChecked=String(get());return b};
@@ -3257,7 +3272,8 @@ function settingsSheet(){
     sampling||!col?'':card(row('Save','Backup','Save or restore a backup file',()=>{backing=true;render();$('view').scrollTop=0})),
     card(
       flip('Eye','Show assigned','Under each category name',()=>showAs,v=>{showAs=v;try{localStorage.setItem('cc-assigned',v?'1':'0')}catch(e){}}),
-      flip('Pencil','Edit paycheck amounts','Lets you type over what your paycheck filled in',()=>editPreset,v=>{editPreset=v})));
+      flip('Pencil','Edit paycheck amounts','Lets you type over what your paycheck filled in',()=>editPreset,v=>{editPreset=v})),
+    sampling?'':card(versionRow()));
 }
 function mailSheet(){
   const set={daily:'',week:'',hour:'7',...(meta.mail||{})},err=h('p',{className:'err',role:'status'},'Checking…'),p=t=>h('p',{className:'why twin'},t),evs=meta.cats.filter(c=>!c.arch&&!isSub(c.id)&&!taxish(c));
